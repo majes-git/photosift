@@ -105,7 +105,7 @@ public struct Uebernehmer: Sendable {
     }
 
     /// Liest die Datei am Cache vorbei zurück, damit wirklich der Speicher geprüft wird.
-    private static func ungepuffert(_ u: URL) throws -> String {
+    static func ungepuffert(_ u: URL) throws -> String {
         let h = try FileHandle(forReadingFrom: u)
         defer { try? h.close() }
         _ = fcntl(h.fileDescriptor, F_NOCACHE, 1)
@@ -113,7 +113,7 @@ public struct Uebernehmer: Sendable {
     }
 
     /// false, wenn das Ziel bereits existiert.
-    private static func umbenennenOhneErsetzen(_ a: URL, _ b: URL) throws -> Bool {
+    static func umbenennenOhneErsetzen(_ a: URL, _ b: URL) throws -> Bool {
         if renamex_np(a.path, b.path, UInt32(RENAME_EXCL)) == 0 { return true }
         if errno == EEXIST { return false }
         guard errno == ENOTSUP || errno == EINVAL else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }

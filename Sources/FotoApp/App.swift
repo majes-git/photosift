@@ -173,6 +173,9 @@ struct Laufanzeige: View {
             if let e = m.einlesestand, e.gefunden > 0 {
                 ProgressView(value: Double(e.verarbeitet), total: Double(e.gefunden))
                 Text("\(e.verarbeitet) von \(e.gefunden)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            } else if let e = m.einsortierstand, e.gesamt > 0, m.laeuft == "Incoming wird einsortiert" {
+                ProgressView(value: Double(e.verarbeitet), total: Double(e.gesamt))
+                Text("\(e.verarbeitet) von \(e.gesamt)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
             } else if let u = m.uebernahmestand, u.gesamt > 0, m.laeuft == "Fotos werden übernommen" {
                 ProgressView(value: Double(u.fertig + u.fehler.count), total: Double(u.gesamt))
             } else if let k = m.kopierstand {
@@ -198,27 +201,56 @@ struct Fremdanzeige: View {
     }
 }
 
+struct Ordnerzeile: View {
+    @EnvironmentObject var m: Modell
+    let name: String, ordner: URL?, hinweis: String
+    let waehlen: () -> Void
+    var body: some View {
+        LabeledContent {
+            Button(ordner == nil ? "Wählen …" : "Ändern …", action: waehlen).disabled(m.laeuft != nil).accessibilityLabel("\(name) wählen")
+        } label: {
+            Text(name)
+            Text(ordner?.path ?? hinweis)
+        }
+    }
+}
+
 struct Einleseansicht: View {
     @EnvironmentObject var m: Modell
 
     var body: some View {
         Form {
-            Section("Neue Fotos") {
+            Section("Zentraler Speicher") {
+                Ordnerzeile(name: "Incoming", ordner: m.incoming, hinweis: "Hier kommen unsortierte Dateien von Speicherkarten, USB-Sticks und Festplatten an.") { m.incomingWaehlen() }
+                Ordnerzeile(name: "Rohdaten", ordner: m.rohdaten, hinweis: "Hier liegt jedes Foto einmal, in Ordnern nach Aufnahmemonat wie 2024-07.") { m.rohdatenWaehlen() }
+                LabeledContent {
+                    Button("Einsortieren") { m.einsortieren() }.buttonStyle(.borderedProminent).disabled(m.incoming == nil || m.rohdaten == nil || m.laeuft != nil)
+                } label: {
+                    Text("Incoming einsortieren")
+                    Text("Verschiebt JPEG-Dateien nach Rohdaten und liest neue Fotos ein. Was dort schon mit gleicher Prüfsumme liegt, wird in Incoming gelöscht. Andere Dateitypen bleiben liegen.")
+                }
+                if let e = m.einsortierstand, m.laeuft != "Incoming wird einsortiert" {
+                    LabeledContent(e.abgebrochen ? "Einsortiert (angehalten)" : "Einsortiert", value: "\(e.einsortiert)")
+                    if e.ohneDatum > 0 { LabeledContent("Davon ohne Aufnahmedatum, in „ohne-datum“", value: "\(e.ohneDatum)") }
+                    LabeledContent("Duplikate gelöscht", value: "\(e.duplikate)")
+                    if e.zuFrisch > 0 { LabeledContent("Gerade erst angekommen, beim nächsten Mal", value: "\(e.zuFrisch)") }
+                    if !e.andere.isEmpty {
+                        LabeledContent("Andere Dateien in Incoming", value: e.andere.sorted { $0.value > $1.value }.prefix(6).map { "\($0.value) \($0.key.isEmpty ? "ohne Endung" : $0.key.uppercased())" }.joined(separator: ", "))
+                    }
+                    if !e.fehler.isEmpty { DisclosureGroup("\(e.fehler.count) Dateien nicht einsortiert") { liste(e.fehler) } }
+                }
+            }
+            Section("Fotos direkt einlesen") {
                 LabeledContent {
                     Button("Ordner oder SSD wählen …") { if let u = m.ordnerWaehlen("Ordner, Speicherkarte oder SSD mit Fotos wählen") { m.einlesen(u) } }
-                        .buttonStyle(.borderedProminent).disabled(m.laeuft != nil)
+                        .disabled(m.laeuft != nil)
                 } label: {
                     Text("Fotos einlesen")
                     Text("Alle Unterordner werden nach JPEG-Dateien durchsucht. Bereits bekannte Fotos erscheinen nicht noch einmal. Die Quelle bleibt unverändert.")
                 }
             }
             Section("Zielspeicher") {
-                LabeledContent {
-                    Button(m.ziel == nil ? "Ziel wählen …" : "Ändern …") { m.zielWaehlen() }.disabled(m.laeuft != nil)
-                } label: {
-                    Text(m.ziel?.lastPathComponent ?? "Noch kein Ziel gewählt")
-                    Text(m.ziel?.path ?? "Wähle den eingebundenen Ordner auf dem NAS.")
-                }
+                Ordnerzeile(name: "Ziel", ordner: m.ziel, hinweis: "Hier landen nur die ausgewählten Fotos, etwa in 2024/2024-07-01 Sommerfest.") { m.zielWaehlen() }
                 LabeledContent {
                     Button("Bestand erfassen") { if let z = m.ziel { m.einlesen(z, alsZiel: true) } }.disabled(m.ziel == nil || m.laeuft != nil)
                 } label: {

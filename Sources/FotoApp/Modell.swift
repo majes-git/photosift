@@ -16,6 +16,7 @@ final class Modell: ObservableObject {
     @Published var laeuft: String?
     @Published var einlesestand: Einleseergebnis?
     @Published var zielErfasst = false // Letztes Einlesen betraf den Zielspeicher
+    @Published var einsortierstand: Einsortierergebnis?
     @Published var uebernahmestand: Uebernahmeergebnis?
     @Published var fehler: String?
     @Published var stand = 0 // steigt bei jeder Änderung, damit Suche und Personen neu laden
@@ -32,6 +33,8 @@ final class Modell: ObservableObject {
     private var offenerStatus: [Int64: FotoStatus] = [:]
 
     @AppStorage("ziel") var zielpfad = ""
+    @AppStorage("incoming") var incomingpfad = ""
+    @AppStorage("rohdaten") var rohdatenpfad = ""
     @AppStorage("jahresordner") var jahresordner = Ablageschema.standard.jahresordner
     @AppStorage("ereignisordner") var ereignisordner = Ablageschema.standard.ereignisordner
     @AppStorage("schwelle") var schwelle = 0.5
@@ -149,7 +152,44 @@ final class Modell: ObservableObject {
         return p.runModal() == .OK ? p.url : nil
     }
 
-    func zielWaehlen() { if let u = ordnerWaehlen("Zielspeicher auf dem NAS wählen") { zielpfad = u.path } }
+    var incoming: URL? { incomingpfad.isEmpty ? nil : URL(fileURLWithPath: incomingpfad, isDirectory: true) }
+    var rohdaten: URL? { rohdatenpfad.isEmpty ? nil : URL(fileURLWithPath: rohdatenpfad, isDirectory: true) }
+
+    func incomingWaehlen() { waehle("Ordner „Incoming“ wählen, in dem unsortierte Dateien ankommen", \.incomingpfad) }
+    func rohdatenWaehlen() { waehle("Ordner „Rohdaten“ auf dem zentralen Speicher wählen", \.rohdatenpfad) }
+    func zielWaehlen() { waehle("Zielspeicher auf dem NAS wählen", \.zielpfad) }
+
+    private func waehle(_ titel: String, _ feld: ReferenceWritableKeyPath<Modell, String>) {
+        guard let u = ordnerWaehlen(titel) else { return }
+        let andere: [(String, ReferenceWritableKeyPath<Modell, String>)] = [("Incoming", \.incomingpfad), ("Rohdaten", \.rohdatenpfad), ("Der Zielspeicher", \.zielpfad)]
+        versuche {
+            for (name, f) in andere where f != feld && !self[keyPath: f].isEmpty {
+                try Einsortierer.pruefeOrdner([(name, URL(fileURLWithPath: self[keyPath: f])), ("der gewählte Ordner", u)])
+            }
+            self[keyPath: feld] = u.path
+        }
+    }
+
+    /// Räumt Incoming nach Rohdaten auf und liest danach ein, was dort neu ist.
+    func einsortieren() {
+        guard laeuft == nil, let incoming, let rohdaten else { return }
+        laeuft = "Incoming wird einsortiert"
+        einlesestand = nil
+        einsortierstand = nil
+        let e = Einsortierer(archiv), ziel = ziel
+        aufgabe = Task {
+            var weiter = false
+            do {
+                let r = try await e.einsortieren(incoming: incoming, rohdaten: rohdaten, ziel: ziel) { s in
+                    Task { @MainActor in if self.laeuft == "Incoming wird einsortiert" { self.einsortierstand = s } }
+                }
+                einsortierstand = r
+                weiter = !r.abgebrochen
+            } catch { fehler = error.localizedDescription }
+            laeuft = nil
+            if weiter { einlesen(rohdaten) } else { neuLaden() }
+        }
+    }
 
     func abbrechen() { aufgabe?.cancel() }
 
@@ -161,6 +201,7 @@ final class Modell: ObservableObject {
         laeuft = wurzel != nil ? "Bestand im Ziel wird erfasst" : "„\(u.lastPathComponent)“ wird eingelesen"
         einlesestand = nil
         zielErfasst = wurzel != nil
+        if u != rohdaten { einsortierstand = nil }
         let e = Einleser(archiv)
         aufgabe = Task {
             do {

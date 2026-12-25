@@ -10,6 +10,16 @@ Einlesen, Sichten und Ablegen von JPEG-Fotos: als native macOS-App (Apple Silico
 - Datenbank, wenn in den Einstellungen nichts anderes gewählt ist: `~/Library/Application Support/Fotoverwaltung/Fotoverwaltung.sqlite`. Sie enthält alle Entscheidungen, Schlagworte und Personen. Der Ordner `Vorschauen` daneben enthält nur kleine Vorschaubilder. Ordner, Datei und App-Kennung tragen noch den früheren Namen, damit vorhandene Daten und Einstellungen gültig bleiben.
 - Ausprobieren ohne echte Daten: `open build/Photosift.app --args --daten <Ordner> -ziel <Ordner> --einlesen <Ordner>`
 
+## Ablage in drei Ordnern
+
+1. **Incoming**: Hier kommen unsortierte Dateien von Speicherkarten, Sticks und Festplatten an.
+2. **Rohdaten/JJJJ-MM**: „Einsortieren“ verschiebt JPEG-Dateien nach Aufnahmemonat hierher, jede nur einmal. Ohne Aufnahmedatum in den EXIF-Daten landen sie in `Rohdaten/ohne-datum`.
+3. **Ziel** (etwa Fotos-NAS): Hierher kopiert „Übernehmen“ nur die ausgewählten Fotos, als `JJJJ/JJJJ-MM-TT Ereignis`.
+
+- Gelöscht wird nur in Incoming, und erst dann, wenn die Datei in Rohdaten gerade gelesen wurde und dieselbe Prüfsumme hat.
+- Gleicher Name mit anderem Inhalt bekommt `-2`, nichts wird überschrieben. Andere Dateitypen, unlesbare und gerade erst angekommene Dateien bleiben in Incoming.
+- Keiner der drei Ordner darf in einem anderen liegen. Es sortiert immer nur ein Programm zur selben Zeit ein.
+
 ## Gemeinsame Datenbank
 
 Die Datenbank ist ein Ordner mit `Fotoverwaltung.sqlite` und `Vorschauen`. Damit Mac und Linux sie teilen, liegt sie am besten auf dem NAS.

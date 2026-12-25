@@ -168,6 +168,17 @@ public final class Archiv: @unchecked Sendable {
         """, [foto, d.traeger.schluessel, d.traeger.name, d.pfad, d.groesse, d.geaendert.timeIntervalSince1970, Date().timeIntervalSince1970])
     }
 
+    /// Trägt nach dem Einsortieren den neuen Ort ein. Unbekannte Fotos bleiben außen vor, die erfasst das nächste Einlesen.
+    func verlegeFundort(sha: String, von: Datei, nach: Datei) throws {
+        try db.transaktion {
+            guard let id = try fotoID(sha: sha) else { return }
+            for p in Set([von.pfad, von.pfad.precomposedStringWithCanonicalMapping, von.pfad.decomposedStringWithCanonicalMapping]) {
+                try db.ausfuehren("DELETE FROM fundort WHERE datentraeger=? AND pfad=?", [von.traeger.schluessel, p])
+            }
+            try merkeFundort(id, nach)
+        }
+    }
+
     /// Legt ein Foto an. Liefert (id, true), wenn es wirklich neu ist. Die Vorschau muss schon geschrieben sein.
     func einfuegen(sha: String, datei: Datei, _ b: Bilddaten) throws -> (Int64, Bool) {
         try db.transaktion {

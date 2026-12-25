@@ -7,11 +7,12 @@ public struct Datentraeger: Hashable, Sendable {
     public let wurzel: URL
 
     public init(fuer url: URL) throws {
-        let w = try url.resourceValues(forKeys: [.volumeURLKey, .volumeUUIDStringKey, .volumeNameKey, .volumeURLForRemountingKey])
+        let w = try url.resourceValues(forKeys: [.volumeURLKey, .volumeUUIDStringKey, .volumeNameKey])
         wurzel = w.volume ?? URL(fileURLWithPath: "/")
         name = w.volumeName ?? wurzel.lastPathComponent
         // Netzlaufwerke haben oft keine UUID; dort ist die Serveradresse stabiler als der Mountpunkt.
-        schluessel = w.volumeUUIDString ?? w.volumeURLForRemounting.map { "netz:\($0.host ?? "")\($0.path)" } ?? "name:\(name)"
+        // Sie wird nur bei Bedarf erfragt: macOS startet dafür einen eigenen Dienst und wartet darauf.
+        schluessel = w.volumeUUIDString ?? (try? url.resourceValues(forKeys: [.volumeURLForRemountingKey]))?.volumeURLForRemounting.map { "netz:\($0.host ?? "")\($0.path)" } ?? "name:\(name)"
     }
 
     public static func angeschlossen() -> [String: URL] {
@@ -200,6 +201,15 @@ public struct Einleser: Sendable {
         }, fortschritt)
     }
 
+    static let endungen: Set = ["jpg", "jpeg", "jpe"], mediatheken: Set = ["photoslibrary", "photolibrary", "aplibrary", "lrdata"]
+
+    /// Mediatheken, Vorschaubilder einer Datenbank und Verwaltungsordner von NAS-Geräten sind keine Fotosammlung.
+    static func ueberspringt(_ u: URL) -> Bool {
+        let name = u.lastPathComponent
+        return mediatheken.contains(u.pathExtension.lowercased()) || ["@eadir", "#recycle", "#snapshot"].contains(name.lowercased())
+            || name == "Vorschauen" && Archiv.vorhanden(in: u.deletingLastPathComponent())
+    }
+
     struct Dateifehler: LocalizedError {
         let datei: String, grund: Error
         var errorDescription: String? { "\(datei): \(grund.localizedDescription)" }
@@ -217,14 +227,11 @@ public struct Einleser: Sendable {
         for case let u as URL in lauf {
             if Task.isCancelled { break }
             let endung = u.pathExtension.lowercased()
-            if ["photoslibrary", "photolibrary", "aplibrary", "lrdata"].contains(endung) {
+            if Self.mediatheken.contains(endung) {
                 e.uebersprungeneMediatheken.append(u.path); lauf.skipDescendants(); continue
             }
-            // Vorschaubilder einer Datenbank im Zielordner und Verwaltungsordner von NAS-Geräten sind keine Fotos.
-            let name = u.lastPathComponent
-            if ["@eadir", "#recycle", "#snapshot"].contains(name.lowercased())
-                || name == "Vorschauen" && Archiv.vorhanden(in: u.deletingLastPathComponent()) { lauf.skipDescendants(); continue }
-            guard ["jpg", "jpeg", "jpe"].contains(endung), let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
+            if Self.ueberspringt(u) { lauf.skipDescendants(); continue }
+            guard Self.endungen.contains(endung), let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
             let p = u.path
             r.append(Datei(url: u, traeger: traeger, pfad: p.hasPrefix(wurzel) ? String(p.dropFirst(wurzel.count)) : p,
                            groesse: Int64(v.fileSize ?? 0), geaendert: v.contentModificationDate ?? Date()))

@@ -13,10 +13,14 @@ struct Auftrag: Sendable {
     let archiv: Archiv
     let id: Int64
 
-    init(_ archiv: Archiv, art: String, titel: String) throws {
+    /// - Parameter einzeln: lehnt ab, wenn eine Aufgabe derselben Art schon irgendwo läuft.
+    init(_ archiv: Archiv, art: String, titel: String, einzeln: Bool = false) throws {
         self.archiv = archiv
         id = try archiv.db.transaktion {
             let t = Date().timeIntervalSince1970
+            if einzeln, let z = try archiv.db.abfragen("SELECT rechner FROM auftrag WHERE art=? AND beendet IS NULL AND aktualisiert>?", [art, t - 180]).first {
+                throw DatenbankFehler(text: "Diese Aufgabe läuft gerade schon (Rechner: \(z.text("rechner") ?? "unbekannt")). Nach einem Absturz ist sie nach drei Minuten wieder frei.")
+            }
             try archiv.db.ausfuehren("INSERT INTO auftrag(art,titel,rechner,gestartet,aktualisiert) VALUES(?,?,?,?,?)", [art, titel, Self.rechner, t, t])
             guard let id = try archiv.db.abfragen("SELECT max(id) i FROM auftrag").first?.int("i") else { throw DatenbankFehler(text: "Aufgabe wurde nicht angelegt") }
             try archiv.db.ausfuehren("DELETE FROM auftrag WHERE id<=?", [id - 50])
