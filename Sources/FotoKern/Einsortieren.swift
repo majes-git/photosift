@@ -500,11 +500,14 @@ public struct Einsortierer: Sendable {
         private func lege(_ alle: [Eintrag], _ ordner: URL, zuerst: Int? = nil, ohneDatum: Bool = false, sonstiges: Bool = false) throws {
             guard !alle.isEmpty else { return }
             func ort(_ x: Eintrag, _ n: Int) -> URL { ordner.appendingPathComponent(Ablageschema.bereinigt(x.stamm) + (n == 1 ? "" : "-\(n)") + x.anhang) }
-            // Begleitdateien sehen oft bei vielen Fotos gleich aus. Doppelt sind sie nur neben demselben Foto.
+            // Begleitdateien sehen oft bei vielen Fotos gleich aus. Doppelt sind sie nur neben demselben Foto,
+            // und zieht ein neues Foto ein, gehört die Nummer 1 womöglich zu einem anderen.
+            let vergleich = zuerst ?? (alle.contains(where: \.istMedium) ? nil : 1)
             let offen = try alle.filter { x in
+                guard let n = vergleich, x.istBegleiter, x.kennung.groesse > 0 else { return true }
                 do {
-                    guard x.istBegleiter, x.kennung.groesse > 0, try gleich(x, ort(x, zuerst ?? 1)) else { return true }
-                    try entferne(x, ort(x, zuerst ?? 1))
+                    guard try gleich(x, ort(x, n)) else { return true }
+                    try entferne(x, ort(x, n))
                 } catch { try pruefe(error); merke(x, error) }
                 return false
             }

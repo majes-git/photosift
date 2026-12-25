@@ -175,3 +175,18 @@ private func film(_ zeit: Int, _ fuell: UInt8 = 0) -> Data {
     try d.prefix(40).write(to: z)
     #expect(try Einsortierer.exifzeit(z) == nil)
 }
+
+@Test func gleicheBegleitdateienVerschiedenerFotosBleiben() throws {
+    let a = try Ablage()
+    let soll = ["2024-07/DSC-2.JPG", "2024-07/DSC-2.xmp", "2024-07/DSC.JPG", "2024-07/DSC.xmp"]
+    for lauf in 0..<2 {
+        for (i, k) in ["SD", "USB"].enumerated() {
+            try a.u.bild("\(k)/DSC.JPG", start: UInt64(i + 1), zeit: "2024:07:0\(i + 1) 08:00:00")
+            try Data("gleich".utf8).write(to: a.u.quelle.appendingPathComponent("\(k)/DSC.xmp"))
+        }
+        let e = try a.los()
+        #expect(e.einsortiert == (lauf == 0 ? 4 : 0) && e.duplikate == (lauf == 0 ? 0 : 4), "\(e)")
+        #expect(a.inhalt(a.roh) == soll)
+        #expect(a.inhalt(a.u.quelle).isEmpty)
+    }
+}
