@@ -54,6 +54,7 @@ jobs:
           export PYTHONPATH="$(echo $D/photosift-*):$(echo $D/cp313-*)"
           exec > >(tee "$RUNNER_TEMP/ausgabe.txt") 2>&1
           python -m photosift modelle messen
+          for m in numpy PIL.Image onnxruntime; do qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" -c "import $m; print('ohne AVX ladbar: $m', $m.__version__)"; done
           qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" -m photosift modelle messen | tee ohne-avx.txt
           grep -q "AVX2: nein" ohne-avx.txt
       - name: Fehler auch ohne Anmeldung lesbar machen

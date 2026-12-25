@@ -149,12 +149,12 @@ def test_ausrichtung_trifft_die_vorlage():
 
 def test_anhalten_aus_der_ferne(archiv, tmp_path, monkeypatch):
     monkeypatch.setattr(auftrag, "TAKT", 0)
-    for i in range(30):
+    for i in range(80):
         lege(tmp_path / f"ssd/{i}.jpg", foto(i, groesse=(80, 60)))
     a = einlesen.scan(archiv, LEER, str(tmp_path / "ssd"), melde=lambda a: a.fertig > 2 and auftrag.halte_an(archiv.db, a.id))
-    assert a.stopp.is_set() and a.fertig < 30
+    assert a.stopp.is_set() and a.fertig < 80
     assert auftrag.liste(archiv.db)[0]["zustand"] == "angehalten"
-    assert einlesen.scan(archiv, LEER, str(tmp_path / "ssd")).fertig == 30 and archiv.anzahlen()["neu"] == 30
+    assert einlesen.scan(archiv, LEER, str(tmp_path / "ssd")).fertig == 80 and archiv.anzahlen()["neu"] == 80
 
 
 def test_datentraeger_aus_mountinfo(tmp_path, monkeypatch):
