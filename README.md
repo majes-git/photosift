@@ -91,8 +91,8 @@ Die Datenbank ist ein Ordner mit `Fotoverwaltung.sqlite` und `Vorschauen`. Damit
 Braucht Python 3.11 oder neuer. Alle Befehle im Ordner `photosift` ausführen, der beim Klonen entsteht (siehe [Installation](#installation-auf-dem-mac)).
 
 ```bash
-python3 -m venv ~/photosift && ~/photosift/bin/pip install ./linux
-export PATH=~/photosift/bin:$PATH
+python3 -m venv ~/photosift-umgebung && ~/photosift-umgebung/bin/pip install ./linux
+export PATH=~/photosift-umgebung/bin:$PATH
 photosift einrichten --datenbank /mnt/daten/Photosift-Datenbank --ziel /mnt/daten/Fotos --passwort --neu
 photosift modelle laden          # Erkennungsmodelle, einmalig rund 430 MB von Hugging Face
 photosift datentraeger           # zeigt, welche bekannten Datenträger hier gefunden werden
