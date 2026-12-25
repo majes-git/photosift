@@ -220,3 +220,22 @@ def test_gleiche_begleitdateien_verschiedener_fotos(archiv, o):
     fuelle()
     x = einsortieren.einsortieren(archiv, str(i), str(r))
     assert baum(r) == soll and list(i.iterdir()) == [] and "4 Duplikate" in x.ergebnis
+
+
+def test_gruppe_bleibt_zusammen(archiv, o, monkeypatch):
+    """Lässt sich ein Foto nicht lesen, bleiben seine Begleitdateien bei ihm in Incoming."""
+    i, r = o
+    for n, d in (("IMG.jpg", foto(1)), ("IMG.xmp", b"x"), ("IMG.CR3", tiff()), ("andere.jpg", foto(2))):
+        (i / n).write_bytes(d)
+    echt = einsortieren.pruefsumme
+    def stoerung(p, *a):
+        if p.endswith("IMG.jpg"):
+            raise OSError(5, "Input/output error")
+        return echt(p, *a)
+    with monkeypatch.context() as m:
+        m.setattr(einsortieren, "pruefsumme", stoerung)
+        x = einsortieren.einsortieren(archiv, str(i), str(r))
+    assert baum(i) == ["IMG.CR3", "IMG.jpg", "IMG.xmp"] and baum(r) == ["2024-07/andere.jpg"]
+    assert len(x.fehler) == 1 and x.fertig == x.gesamt == 4
+    einsortieren.einsortieren(archiv, str(i), str(r))
+    assert baum(i) == [] and len(baum(r)) == 4

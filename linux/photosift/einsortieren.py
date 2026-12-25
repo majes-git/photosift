@@ -323,6 +323,11 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
                 return {"neu": verschoben, "fehler": fehler}
             sammler.gib(vermerke)
 
+        def bleibt_zusammen(n: int):
+            """Scheitert eine Datei, wartet der Rest ihrer Gruppe mit. Sonst verlöre ein Foto seine Begleitdateien."""
+            if n:
+                a.schritt(zaehlt=n)
+
         for schluessel in sorted(gruppen):
             if a.stopp.is_set():
                 break
@@ -339,58 +344,59 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
                     stand[e.pfad] = abdruck, summe
                 except OSError as x:
                     a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
-            gruppe = [e for e in gruppe if e.pfad in stand]
+            if len(stand) < len(gruppe):
+                bleibt_zusammen(len(stand))
+                continue
             neue: dict[str, list[Eintrag]] = {}
             begleitet = any(e.medium and not e.kaputt for e in gruppe)
-            for e in gruppe:
+            fertig = 0
+            e = gruppe[0]
+
+            def doppelt(e: Eintrag, da: str):
+                nonlocal duplikate, fertig
                 abdruck, summe = stand[e.pfad]
-                try:
+                _entferne(e.pfad, abdruck, da)
+                duplikate += 1
+                fertig += 1
+                erledigt(e, da, summe, False)
+
+            try:
+                for e in gruppe:
+                    abdruck, summe = stand[e.pfad]
                     # Begleitdateien sehen oft bei vielen Fotos gleich aus. Doppelt sind sie nur neben demselben Foto, siehe unten.
                     if not (begleitet and e.endung in BEGLEITER) and (da := duplikat(abdruck[0], summe)):
-                        _entferne(e.pfad, abdruck, da)
-                        duplikate += 1
+                        doppelt(e, da)
                         doppelte.append((e, da))
-                        erledigt(e, da, summe, False)
                     else:
                         neue.setdefault(zielordner(e, gruppe), []).append(e)
-                except (UebernahmeFehler, OSError) as x:
-                    a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
-            for rel, l in neue.items():
-                ordner, n = os.path.join(rohdaten, rel), None
-                zuerst = _vorhandene_nummer(ordner, doppelte)
-                # Kommt ein neues Foto mit, gehört eine gleichnamige Begleitdatei in Rohdaten zu einem anderen Foto.
-                neben = zuerst or (None if any(e.medium for e in l) else 1)
-                offen = []
-                for e in l:
-                    abdruck, summe = stand[e.pfad]
-                    da = os.path.join(ordner, _name(e, neben)) if neben and begleitet and e.endung in BEGLEITER and abdruck[0] else None
-                    try:
+                for rel, l in neue.items():
+                    ordner, n = os.path.join(rohdaten, rel), None
+                    zuerst = _vorhandene_nummer(ordner, doppelte)
+                    # Kommt ein neues Foto mit, gehört eine gleichnamige Begleitdatei in Rohdaten zu einem anderen Foto.
+                    neben = zuerst or (None if any(e.medium for e in l) else 1)
+                    offen = []
+                    for e in l:
+                        abdruck, summe = stand[e.pfad]
+                        da = os.path.join(ordner, _name(e, neben)) if neben and begleitet and e.endung in BEGLEITER and abdruck[0] else None
                         if da and os.path.isfile(da) and os.path.getsize(da) == abdruck[0] and pruefsumme(da, lebenszeichen) == summe:
-                            _entferne(e.pfad, abdruck, da)
-                            duplikate += 1
-                            erledigt(e, da, summe, False)
+                            doppelt(e, da)
                         else:
                             offen.append(e)
-                    except (UebernahmeFehler, OSError) as x:
-                        a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
-                for e in offen:
-                    abdruck, summe = stand[e.pfad]
-                    try:
+                    for e in sorted(offen, key=lambda e: not e.medium):  # Fotos zuerst
+                        abdruck, summe = stand[e.pfad]
                         # Zwei gleiche Dateien derselben Gruppe: Die erste liegt inzwischen dort.
                         if not (begleitet and e.endung in BEGLEITER) and (da := duplikat(abdruck[0], summe)):
-                            _entferne(e.pfad, abdruck, da)
-                            duplikate += 1
-                            erledigt(e, da, summe, False)
+                            doppelt(e, da)
                             continue
                         n = n or _nummer(ordner, offen, zuerst)
                         neu = _lege_ab(e, summe, abdruck, ordner, n, lebenszeichen)
-                    except (UebernahmeFehler, OSError) as x:
-                        a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
-                        continue
-                    vorhanden.setdefault(abdruck[0], []).append(neu)
-                    ist_sonstiges = rel.split(os.sep)[0] == SONSTIGES
-                    sonstige += ist_sonstiges
-                    erledigt(e, neu, summe, True, f"{os.path.relpath(e.pfad, incoming)}: kein lesbares Bild, liegt jetzt in {SONSTIGES}" if e.kaputt else None)
+                        fertig += 1
+                        vorhanden.setdefault(abdruck[0], []).append(neu)
+                        sonstige += rel.split(os.sep)[0] == SONSTIGES
+                        erledigt(e, neu, summe, True, f"{os.path.relpath(e.pfad, incoming)}: kein lesbares Bild, liegt jetzt in {SONSTIGES}" if e.kaputt else None)
+            except (UebernahmeFehler, OSError) as x:
+                a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
+                bleibt_zusammen(len(gruppe) - fertig - 1)
         sammler.leere()
         bleibt = _raeume_auf(incoming, geleert)
         a.ergebnis = f"{a.neu} einsortiert" + (f", davon {sonstige} nach {SONSTIGES}" if sonstige else "") + (
