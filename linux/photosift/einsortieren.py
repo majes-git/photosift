@@ -141,8 +141,12 @@ def _name(e: Eintrag, n: int) -> str:
 
 def _nummer(ordner: str, neue: list[Eintrag], doppelte: list[tuple[Eintrag, str]]) -> int:
     """Eine Nummer für die ganze Gruppe, damit Begleitdateien zu ihrem Foto passen. Liegt ein Mitglied schon dort, gilt möglichst seine."""
+    # Ohne Groß/Klein, weil Mac und Windows IMG.JPG und img.jpg nicht unterscheiden.
+    gleich = lambda t: unicodedata.normalize("NFC", t).lower()
+    belegt = {gleich(t) for t in os.listdir(ordner)} if os.path.isdir(ordner) else set()
+
     def frei(n):
-        return not any(os.path.lexists(os.path.join(ordner, _name(e, n))) for e in neue)
+        return not any(gleich(_name(e, n)) in belegt for e in neue)
     for e, da in doppelte:
         basis = bereinigt(e.stamm)
         if os.path.dirname(da) == ordner and (m := re.fullmatch(re.escape(basis) + r"(?:-([1-9]\d{0,5}))?" + re.escape(e.rest), os.path.basename(da), re.I)):

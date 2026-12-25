@@ -193,3 +193,12 @@ def test_alle_mitglieder_warten(archiv, o, monkeypatch):
     (i / "N.xmp").write_bytes(b"x")
     einsortieren.einsortieren(archiv, str(i), str(r))
     assert baum(i) == ["N.xmp", "n.jpg"] and baum(r) == []
+
+
+def test_nummer_ohne_gross_klein(archiv, o):
+    i, r = o
+    (r / "2024-07").mkdir()
+    (r / "2024-07/img.jpg").write_bytes(foto(1))
+    (i / "IMG.JPG").write_bytes(foto(2))
+    einsortieren.einsortieren(archiv, str(i), str(r))
+    assert baum(r) == ["2024-07/IMG-2.JPG", "2024-07/img.jpg"]
