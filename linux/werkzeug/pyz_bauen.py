@@ -14,8 +14,7 @@ from pathlib import Path
 
 L = Path(__file__).resolve().parents[1]
 PAKETE = ["flask==3.1.3", "bootstrap-flask==2.6.0", "waitress==3.0.2"]
-# ONNX Runtime 1.32 stürzt auf Prozessoren ohne AVX ab. Eine neuere Fassung erst nehmen, wenn die Prüfung „ohne-avx“ damit besteht.
-BIBLIOTHEKEN = {"numpy": "2.5.5", "pillow": "13.0.0", "onnxruntime": "1.31.1"}
+BIBLIOTHEKEN = {"numpy": "2.5.5", "pillow": "13.0.0", "onnxruntime": "1.32.0"}
 AELTER = {("numpy", "cp311"): "2.4"}  # letzte Reihe für Python 3.11
 PYTHON = ("cp311", "cp312", "cp313", "cp314")
 

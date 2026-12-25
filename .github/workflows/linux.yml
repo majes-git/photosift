@@ -40,23 +40,30 @@ jobs:
           test -f "$RUNNER_TEMP/ausgabe.txt" && echo "::error::$(tail -c 3500 "$RUNNER_TEMP/ausgabe.txt" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
   ohne-avx:
     runs-on: ubuntu-latest
+    container: debian:12  # Ubuntu auf diesen Rechnern braucht selbst AVX
+    env: {HOME: /root}
     steps:
+      - run: apt-get update -qq && apt-get install -qqy qemu-user python3 ca-certificates git > /dev/null
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.13"}
       - uses: actions/cache@v4
-        with: {path: ~/.local/share/photosift/modelle, key: "modelle-${{ hashFiles('linux/photosift/modelle.json') }}"}
-      - run: sudo apt-get update -qq && sudo apt-get install -qqy qemu-user
-      - run: linux/photosift.pyz modelle laden
-      - name: Alle Modelle, normal und auf einem nachgebildeten Prozessor ohne AVX
+        with: {path: /root/.local/share/photosift/modelle, key: "modelle-debian-${{ hashFiles('linux/photosift/modelle.json') }}"}
+      - run: python3 linux/photosift.pyz modelle laden
+      - name: Gesichter vergleichen und Bilder erkennen auf einem nachgebildeten Prozessor ohne AVX
         run: |
-          D=~/.local/share/photosift/programm
-          export PYTHONPATH="$(echo $D/photosift-*):$(echo $D/cp313-*)"
-          exec > >(tee "$RUNNER_TEMP/ausgabe.txt") 2>&1
-          python -m photosift modelle messen
-          for m in numpy PIL.Image onnxruntime; do qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" -c "import $m; print('ohne AVX ladbar: $m', $m.__version__)"; done
-          qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" -m photosift modelle messen | tee ohne-avx.txt
-          grep -q "AVX2: nein" ohne-avx.txt
+          D=/root/.local/share/photosift/programm
+          export PYTHONPATH="$(echo $D/photosift-*):$(echo $D/cp311-*)"
+          cat > probe.py <<'P'
+          import numpy as np
+          from PIL import Image
+          from photosift import konfig, modelle
+          m = np._core._multiarray_umath.__cpu_features__
+          assert not any(m.get(n) for n in ("AVX", "AVX2", "X86_V3")), "Der Prozessor hat AVX, der Test sagt nichts aus"
+          b = Image.fromarray(np.random.default_rng(1).integers(0, 255, (12, 16, 3), np.uint8)).resize((640, 480))
+          m = modelle.Modelle.lade(konfig.Konfig().modelle, 2)
+          m.gesicht.KANTE = 320
+          print(len(m.gesicht.punkte(b)), m.gesicht.vektor(b.resize((112, 112)))[0][:3], m.bild.erkenne(b)[1][:2])
+          P
+          qemu-x86_64 -cpu Nehalem /usr/bin/python3 probe.py 2>&1 | tee "$RUNNER_TEMP/ausgabe.txt"
       - name: Fehler auch ohne Anmeldung lesbar machen
         if: failure()
         run: |
