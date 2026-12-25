@@ -1,0 +1,16 @@
+.build/
+build/
+.DS_Store
+Symbol/AppIcon.iconset/
+# Gesichtsmodell: zu groß für GitHub, siehe modell-laden.sh
+Modelle/*.mlpackage/
+Modelle/laden.*
+# Nie private Daten einchecken
+*.sqlite*
+Vorschauen/
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.ls.txt
+.env*
