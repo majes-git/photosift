@@ -4,6 +4,8 @@ import Foundation
 public final class Archiv: @unchecked Sendable {
     public let db: SQLite
     public let ordner: URL
+    private let shaSchloss = NSLock()
+    private var shas: [Int64: String] = [:]
     var vorschauOrdner: URL { ordner.appendingPathComponent("Vorschauen") }
 
     /// - Parameter anlegen: false verhindert, dass bei einem nicht verbundenen Netzlaufwerk eine leere Datenbank entsteht.
@@ -207,6 +209,13 @@ public final class Archiv: @unchecked Sendable {
             .map { "\($0.text("n") ?? ""): \($0.text("pfad") ?? "")" }
     }
 
+    /// Vorschaubild zu einer Fotonummer. Die Zuordnung ändert sich nie und wird deshalb gemerkt.
+    public func vorschau(foto: Int64) throws -> URL? {
+        shaSchloss.lock(); defer { shaSchloss.unlock() }
+        if shas[foto] == nil { shas = Dictionary(uniqueKeysWithValues: try db.abfragen("SELECT id,sha256 FROM foto").map { ($0.int("id")!, $0.text("sha256")!) }) }
+        return shas[foto].map(vorschau(sha:))
+    }
+
     // MARK: Fotos
 
     static let spalten = """
@@ -249,6 +258,10 @@ public final class Archiv: @unchecked Sendable {
     }
 
     /// Setzt neu/ausgewählt/ignoriert. Bereits übernommene Fotos bleiben unberührt.
+    public func setzeStatus(_ p: [Int64: FotoStatus]) throws {
+        try db.transaktion { for (s, l) in Dictionary(grouping: p, by: \.value) { try setzeStatus(l.map(\.key), s) } }
+    }
+
     public func setzeStatus(_ ids: [Int64], _ s: FotoStatus) throws {
         guard s != .uebernommen else { throw DatenbankFehler(text: "Übernommen wird nur nach geprüfter Kopie gesetzt") }
         try db.transaktion {

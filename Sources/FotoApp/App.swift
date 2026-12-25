@@ -3,14 +3,17 @@ import SwiftUI
 
 @main
 struct FotoApp: App {
+    @NSApplicationDelegateAdaptor private var ende: Beenden
     @StateObject private var start = Start()
     @AppStorage(Kachelgroesse.schluessel) private var kachel = Kachelgroesse.standard
 
     var body: some Scene {
         WindowGroup("Photosift") {
-            if let m = start.modell { Hauptansicht().environmentObject(m) } else {
-                ContentUnavailableView("Datenbank nicht verfügbar", systemImage: "externaldrive.badge.xmark", description: Text(start.fehler))
-            }
+            Group {
+                if let m = start.modell { Hauptansicht().environmentObject(m).id(ObjectIdentifier(m)) }
+                else if start.oeffnet { ProgressView("Datenbank wird geöffnet …") }
+                else { Datenbankfehlt() }
+            }.environmentObject(start)
         }
         .defaultSize(width: 1250, height: 800)
         .commands {
@@ -22,7 +25,7 @@ struct FotoApp: App {
                 Divider()
             }
         }
-        Settings { if let m = start.modell { Einstellungen().environmentObject(m) } }
+        Settings { if let m = start.modell { Einstellungen().environmentObject(m).environmentObject(start) } }
     }
 }
 
@@ -50,8 +53,16 @@ struct Groessenregler: View {
 
 @MainActor
 final class Start: ObservableObject {
-    var modell: Modell?
-    var fehler = ""
+    static let aufDiesemMac = URL.applicationSupportDirectory.appendingPathComponent("Fotoverwaltung")
+    @Published var modell: Modell?
+    @Published var fehler = ""
+    @Published var oeffnet = false
+    /// Leer heißt: im Benutzerordner dieses Macs.
+    @AppStorage("datenbankordner") private var gemerkt = ""
+    private(set) var ordner: URL
+    /// Mit --daten gestartet: Der Wechsel der Datenbank gilt nur für diesen Lauf.
+    private var probelauf = false
+
     init() {
         // Zum Ausprobieren: --daten <Ordner> nutzt einen anderen Datenordner, --einlesen <Ordner> liest sofort ein.
         func argument(_ name: String) -> URL? {
@@ -59,9 +70,67 @@ final class Start: ObservableObject {
             return a.firstIndex(of: name).flatMap { a.indices.contains($0 + 1) ? URL(fileURLWithPath: a[$0 + 1]) : nil }
         }
         if let u = Bundle.main.url(forResource: "auraface_v1", withExtension: "mlmodelc") { Gesichtsmodell.aktiv = try? Gesichtsmodell(url: u) }
-        let ordner = argument("--daten") ?? URL.applicationSupportDirectory.appendingPathComponent("Fotoverwaltung")
-        do { modell = Modell(archiv: try Archiv(ordner: ordner)) } catch { fehler = error.localizedDescription }
-        if let u = argument("--einlesen") { modell?.einlesen(u) }
+        ordner = Self.aufDiesemMac
+        if let u = argument("--daten") { ordner = u; probelauf = true } else if !gemerkt.isEmpty { ordner = URL(fileURLWithPath: gemerkt, isDirectory: true) }
+        // Nur die eigenen Ordner darf die App neu anlegen. Fehlt eine geteilte Datenbank, ist wohl das Laufwerk nicht verbunden.
+        oeffne(ordner, merken: false, anlegen: argument("--daten") != nil || gemerkt.isEmpty, einlesen: argument("--einlesen"))
+    }
+
+    func oeffne(_ u: URL, merken: Bool = true, anlegen: Bool = false, einlesen: URL? = nil) {
+        guard !oeffnet else { return }
+        oeffnet = true
+        fehler = ""
+        let alt = modell
+        Task {
+            await alt?.allesGesichert()
+            let r = await Task.detached { Result { try Archiv(ordner: u, anlegen: anlegen) } }.value
+            oeffnet = false
+            do {
+                let a = try r.get()
+                alt?.beende()
+                ordner = u
+                if merken, !probelauf { gemerkt = u == Self.aufDiesemMac ? "" : u.path }
+                modell = Modell(archiv: a)
+                Beenden.modell = modell
+                if let einlesen { modell?.einlesen(einlesen) }
+            } catch {
+                fehler = error.localizedDescription
+                alt?.fehler = fehler
+            }
+        }
+    }
+
+    func andereOeffnen() {
+        guard let u = Modell.ordnerWaehlen("Ordner mit einer Photosift-Datenbank wählen", in: ordner) else { return }
+        let unter = u.appendingPathComponent("Photosift-Datenbank", isDirectory: true)
+        oeffne(!Archiv.vorhanden(in: u) && Archiv.vorhanden(in: unter) ? unter : u)
+    }
+}
+
+/// Beendet die App erst, wenn die letzten Klicks gespeichert sind.
+@MainActor
+final class Beenden: NSObject, NSApplicationDelegate {
+    static weak var modell: Modell?
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        guard let m = Self.modell else { return .terminateNow }
+        Task { await m.allesGesichert(); app.reply(toApplicationShouldTerminate: true) }
+        Task { try? await Task.sleep(for: .seconds(30)); app.reply(toApplicationShouldTerminate: true) } // falls das Netzlaufwerk weg ist
+        return .terminateLater
+    }
+}
+
+struct Datenbankfehlt: View {
+    @EnvironmentObject var start: Start
+    var body: some View {
+        ContentUnavailableView {
+            Label("Datenbank nicht verfügbar", systemImage: "externaldrive.badge.xmark")
+        } description: { Text(start.fehler) } actions: {
+            Button("Erneut versuchen") { start.oeffne(start.ordner, merken: false, anlegen: start.ordner == Start.aufDiesemMac) }.buttonStyle(.borderedProminent)
+            Button("Andere Datenbank öffnen …") { start.andereOeffnen() }
+            if start.ordner != Start.aufDiesemMac, Archiv.vorhanden(in: Start.aufDiesemMac) {
+                Button("Datenbank auf diesem Mac öffnen") { start.oeffne(Start.aufDiesemMac) }
+            }
+        }
     }
 }
 
@@ -77,7 +146,13 @@ struct Hauptansicht: View {
                 Label("Personen", systemImage: "person.2").tag(Bereich.personen)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-            .safeAreaInset(edge: .bottom) { if m.laeuft != nil { Laufanzeige().padding(12) } }
+            .safeAreaInset(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(m.fremdeAuftraege) { Fremdanzeige(auftrag: $0) }
+                    if let n = m.nebenbei { Text(n).font(.caption).foregroundStyle(.secondary) }
+                    if m.laeuft != nil { Laufanzeige() }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
         } detail: {
             switch m.bereich ?? .einlesen {
             case .einlesen: Einleseansicht()
@@ -100,8 +175,25 @@ struct Laufanzeige: View {
                 Text("\(e.verarbeitet) von \(e.gefunden)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
             } else if let u = m.uebernahmestand, u.gesamt > 0, m.laeuft == "Fotos werden übernommen" {
                 ProgressView(value: Double(u.fertig + u.fehler.count), total: Double(u.gesamt))
+            } else if let k = m.kopierstand {
+                ProgressView(value: Double(k.fertig), total: Double(max(k.gesamt, 1)))
+                Text("\(k.fertig) von \(k.gesamt) Vorschaubildern").font(.caption).monospacedDigit().foregroundStyle(.secondary)
             } else { ProgressView().controlSize(.small) }
-            Button("Anhalten") { m.abbrechen() }.controlSize(.small)
+            if m.laeuft != "Datenbank wird kopiert" { Button("Anhalten") { m.abbrechen() }.controlSize(.small) }
+        }
+    }
+}
+
+/// Aufgabe, die auf einem anderen Rechner oder in der Weboberfläche läuft.
+struct Fremdanzeige: View {
+    @EnvironmentObject var m: Modell
+    let auftrag: Auftragsstand
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(auftrag.titel).font(.caption).lineLimit(2).truncationMode(.middle).help(auftrag.titel)
+            ProgressView(value: Double(auftrag.fertig), total: Double(max(auftrag.gesamt, 1)))
+            Text("\(auftrag.fertig) von \(auftrag.gesamt), auf \(auftrag.rechner)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            Button("Anhalten") { m.halteAn(auftrag) }.controlSize(.small)
         }
     }
 }
@@ -161,6 +253,7 @@ struct Einleseansicht: View {
 
 struct Einstellungen: View {
     @EnvironmentObject var m: Modell
+    @EnvironmentObject var start: Start
     var body: some View {
         Form {
             Section("Ordner im Ziel") {
@@ -176,9 +269,21 @@ struct Einstellungen: View {
             }
             Section("Datenbank") {
                 LabeledContent("Ordner", value: m.archiv.ordner.path)
+                LabeledContent {
+                    Button("Kopieren …") {
+                        if let u = Modell.ordnerWaehlen("Ordner für die gemeinsame Datenbank wählen, etwa auf dem NAS") { m.umziehen(nach: u) { start.oeffne($0) } }
+                    }
+                } label: {
+                    Text("Gemeinsam nutzen")
+                    Text("Kopiert die Datenbank in einen Ordner, den auch Weboberfläche und Linux-Rechner erreichen, und arbeitet dort weiter. Die bisherige bleibt als Kopie liegen.")
+                }.disabled(m.laeuft != nil || start.oeffnet)
+                LabeledContent {
+                    Button("Öffnen …") { start.andereOeffnen() }
+                } label: { Text("Andere Datenbank") }.disabled(m.laeuft != nil || start.oeffnet)
+                if m.laeuft == "Datenbank wird kopiert" { Laufanzeige() }
                 Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([m.archiv.ordner.appendingPathComponent("Fotoverwaltung.sqlite")]) }
             }
         }
-        .formStyle(.grouped).frame(width: 520, height: 460)
+        .formStyle(.grouped).frame(width: 540, height: 600)
     }
 }

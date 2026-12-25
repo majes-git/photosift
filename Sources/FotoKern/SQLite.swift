@@ -203,7 +203,7 @@ public final class SQLite: @unchecked Sendable {
     }
 
     /// true, wenn seit dem letzten Aufruf ein anderes Programm geschrieben hat.
-    public func fremdeAenderung() -> Bool {
+    func fremdeAenderung() -> Bool {
         if schreibfaden.try() { // Sonst schreiben wir gerade selbst; dann prüft es die Transaktion.
             merke(marke, eigene: false)
             schreibfaden.unlock()

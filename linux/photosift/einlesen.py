@@ -10,7 +10,7 @@ from PIL import Image
 from . import bild, traeger
 from .archiv import Archiv
 from .auftrag import Auftrag
-from .datenbank import DatenbankFehler
+from .datenbank import DATEI, DatenbankFehler
 from .modelle import Modelle
 
 ENDUNGEN = (".jpg", ".jpeg", ".jpe")
@@ -21,7 +21,8 @@ VERWALTUNG = ("@eadir", "#recycle", "#snapshot", "$recycle.bin", "system volume 
 def dateien(ordner: str, fehler: list[str]):
     """(Pfad, Größe, Änderungszeit) aller JPEGs, ohne versteckte Dateien, Mediatheken und Verwaltungsordner von NAS-Geräten."""
     for w, ordnerliste, namen in os.walk(ordner, onerror=lambda e: fehler.append(f"{e.filename}: {e.strerror}")):
-        ordnerliste[:] = sorted(o for o in ordnerliste if not o.startswith(".") and not o.lower().endswith(MEDIATHEKEN) and o.lower() not in VERWALTUNG)
+        ordnerliste[:] = sorted(o for o in ordnerliste if not o.startswith(".") and not o.lower().endswith(MEDIATHEKEN) and o.lower() not in VERWALTUNG
+                                and not (o == "Vorschauen" and DATEI in namen))  # Vorschaubilder einer Datenbank im Zielordner
         for n in sorted(namen):
             if n.lower().endswith(ENDUNGEN) and not n.startswith("."):
                 p = os.path.join(w, n)

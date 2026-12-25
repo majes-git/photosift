@@ -38,6 +38,12 @@ struct Auftrag: Sendable {
 }
 
 extension Archiv {
+    /// true, wenn seit dem letzten Aufruf ein anderes Programm geschrieben hat. Nicht im Hauptthread aufrufen.
+    public func fremdeAenderung() -> Bool { db.fremdeAenderung() }
+
+    /// Name dieses Rechners, wie er in den Aufgaben steht.
+    public static var rechner: String { Sperre.rechner }
+
     /// Aufgaben, die gerade laufen, egal auf welchem Rechner.
     public func laufendeAuftraege() throws -> [Auftragsstand] {
         try db.abfragen("SELECT * FROM auftrag WHERE beendet IS NULL AND aktualisiert>? ORDER BY id", [Date().timeIntervalSince1970 - 180])

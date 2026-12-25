@@ -83,25 +83,40 @@ struct Detailansicht: View {
     @EnvironmentObject var m: Modell
     let ids: [Int64]
     @State private var neuesWort = ""
+    @State private var foto: Foto?
+    @State private var worte: [Schlagwort] = []
+    @State private var orte: [String] = []
+    private struct Ausloeser: Equatable { let ids: [Int64], stand: Int }
 
     var body: some View {
+        inhalt.task(id: Ausloeser(ids: ids, stand: m.stand)) {
+            guard ids.count == 1 else { foto = nil; return }
+            let a = m.archiv, id = ids[0]
+            let r = await Task.detached { Result { try a.db.lies { (try a.foto(id: id), try a.schlagworte(foto: id), try a.fundorte(id)) } } }.value
+            guard !Task.isCancelled else { return }
+            m.versuche { (foto, worte, orte) = try r.get() }
+        }
+    }
+
+    @ViewBuilder private var inhalt: some View {
         if ids.isEmpty { ContentUnavailableView("Kein Foto ausgewählt", systemImage: "photo") } else {
             Form {
-                if ids.count == 1, let f = try? m.archiv.foto(id: ids[0]) { einzel(f) } else { Text("\(ids.count) Fotos ausgewählt") }
+                if ids.count > 1 { Text("\(ids.count) Fotos ausgewählt") } else if let foto, foto.id == ids[0] { einzel(foto) }
                 Section("Schlagworte") {
-                    if ids.count == 1 {
-                        ForEach((try? m.archiv.schlagworte(foto: ids[0])) ?? []) { w in
+                    if ids.count == 1, foto?.id == ids[0] {
+                        ForEach(worte) { w in
                             HStack {
                                 Label(w.name, systemImage: w.automatisch ? "sparkles" : "tag")
                                 Spacer()
-                                Button("Entfernen", systemImage: "xmark") { m.versuche { try m.archiv.schlagwortEntfernen(ids[0], w.id) }; m.stand += 1 }
+                                Button("Entfernen", systemImage: "xmark") { let id = ids[0]; m.schreibe { try $0.schlagwortEntfernen(id, w.id) } }
                                     .labelStyle(.iconOnly).buttonStyle(.borderless)
                             }
                         }
                     }
                     TextField("Neues Schlagwort", text: $neuesWort).onSubmit {
-                        m.versuche { try m.archiv.schlagworteHinzufuegen(ids, neuesWort) }
-                        neuesWort = ""; m.stand += 1
+                        let ids = ids, wort = neuesWort
+                        m.schreibe { try $0.schlagworteHinzufuegen(ids, wort) }
+                        neuesWort = ""
                     }
                 }
                 Section { Button("Erneut sichten") { m.setze(ids, .neu); m.neuLaden() }.help("Holt ignorierte Fotos zurück. Fotos im Ziel bleiben unverändert.") }
@@ -138,7 +153,7 @@ struct Detailansicht: View {
                 Button("In Karten öffnen") { if let u = URL(string: "https://maps.apple.com/?ll=\(a),\(o)&q=Foto") { NSWorkspace.shared.open(u) } }
             }
         }
-        Section("Fundorte") { ForEach((try? m.archiv.fundorte(f.id)) ?? [], id: \.self) { Text($0).font(.caption).textSelection(.enabled) } }
+        Section("Fundorte") { ForEach(orte, id: \.self) { Text($0).font(.caption).textSelection(.enabled) } }
     }
 }
 
@@ -227,8 +242,10 @@ struct Personenblatt: View {
             }
             HStack {
                 Button(markiert.isEmpty ? "Zuordnung lösen" : "Zuordnung von \(markiert.count) lösen") {
-                    m.versuche { try m.archiv.loeseZuordnung(Array(markiert)) }
-                    markiert = []; laden(); m.stand += 1
+                    let weg = markiert
+                    m.schreibe { try $0.loeseZuordnung(Array(weg)) }
+                    gesichter.removeAll { weg.contains($0.id) }
+                    markiert = []
                 }.disabled(markiert.isEmpty)
                 Spacer()
                 Button("Fertig") { schliessen() }.keyboardShortcut(.defaultAction)
@@ -260,11 +277,11 @@ struct Gesichtszeile: View {
                 Button("Benennen", action: sichern).disabled(name.isEmpty || ids.isEmpty)
                 if let vorschlag { Button("Ja, das ist \(vorschlag)") { name = vorschlag; sichern() }.buttonStyle(.borderedProminent).disabled(ids.isEmpty) }
                 Spacer()
-                Button("Nicht mehr zeigen") { m.versuche { try m.archiv.verwerfe(ids) }; m.stand += 1 }.disabled(ids.isEmpty)
+                Button("Nicht mehr zeigen") { let ids = ids; m.schreibe { try $0.verwerfe(ids) } }.disabled(ids.isEmpty)
             }
         }.padding(12).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
     }
-    private func sichern() { m.versuche { try m.archiv.benenne(ids, name) }; m.stand += 1 }
+    private func sichern() { let ids = ids, name = name; m.schreibe { try $0.benenne(ids, name) } }
 }
 
 struct Gesichtsbild: View {
@@ -275,10 +292,9 @@ struct Gesichtsbild: View {
         ZStack { Circle().fill(.quaternary); if let bild { Image(decorative: bild, scale: 1).resizable().scaledToFill() } }
             .frame(width: 80, height: 80).clipShape(.circle)
             .task(id: gesicht.id) {
-                guard let f = try? m.archiv.foto(id: gesicht.fotoID) else { return }
-                let u = m.archiv.vorschau(sha: f.sha256), r = gesicht.rahmen
+                let a = m.archiv, id = gesicht.fotoID, r = gesicht.rahmen
                 bild = await Task.detached { () -> CGImage? in
-                    guard let q = CGImageSourceCreateWithURL(u as CFURL, nil), let b = CGImageSourceCreateImageAtIndex(q, 0, nil) else { return nil }
+                    guard let u = try? a.vorschau(foto: id), let q = CGImageSourceCreateWithURL(u as CFURL, nil), let b = CGImageSourceCreateImageAtIndex(q, 0, nil) else { return nil }
                     let w = Double(b.width), h = Double(b.height), k = max(r.width * w, r.height * h) * 1.3
                     return b.cropping(to: CGRect(x: r.midX * w - k / 2, y: (1 - r.midY) * h - k / 2, width: k, height: k))
                 }.value

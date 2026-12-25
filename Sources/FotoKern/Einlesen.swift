@@ -220,6 +220,10 @@ public struct Einleser: Sendable {
             if ["photoslibrary", "photolibrary", "aplibrary", "lrdata"].contains(endung) {
                 e.uebersprungeneMediatheken.append(u.path); lauf.skipDescendants(); continue
             }
+            // Vorschaubilder einer Datenbank im Zielordner und Verwaltungsordner von NAS-Geräten sind keine Fotos.
+            let name = u.lastPathComponent
+            if ["@eadir", "#recycle", "#snapshot"].contains(name.lowercased())
+                || name == "Vorschauen" && Archiv.vorhanden(in: u.deletingLastPathComponent()) { lauf.skipDescendants(); continue }
             guard ["jpg", "jpeg", "jpe"].contains(endung), let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
             let p = u.path
             r.append(Datei(url: u, traeger: traeger, pfad: p.hasPrefix(wurzel) ? String(p.dropFirst(wurzel.count)) : p,

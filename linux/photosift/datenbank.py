@@ -5,7 +5,10 @@ Schreiben: immer unter der Sperrdatei (siehe sperre.py). Nach jeder Änderung st
 Lesen: ohne Sperre über eine schreibgeschützte Verbindung. Gab es währenddessen eine Sperre oder einen neuen Stand, wird
 wiederholt. Auf Netzlaufwerken ist das rund zehnmal schneller als eine Sperre.
 """
+import fcntl
 import os
+import re
+import shutil
 import sqlite3
 import sys
 import threading
@@ -152,6 +155,11 @@ class Datenbank:
             raise DatenbankFehler("Die Datenbank stammt von einer neueren Version. Bitte Photosift aktualisieren.")
         if stand < VERSION:
             self._pruefe_stand()
+            if stand:
+                ziel = os.path.join(self.ordner, "Sicherungen", f"Fotoverwaltung-vor-Version-{VERSION}.sqlite")
+                if not os.path.exists(ziel):
+                    os.makedirs(os.path.dirname(ziel), exist_ok=True)
+                    shutil.copyfile(self.pfad, ziel)
             self._c.execute("BEGIN IMMEDIATE")
             try:
                 for a in _anweisungen(SCHEMA) + (STUFE_2 if stand < 2 else []) + STUFE_3:
@@ -184,6 +192,8 @@ class Datenbank:
         with open(self.pfad, "rb", buffering=0) as f:
             if hasattr(os, "posix_fadvise"):
                 os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            elif sys.platform == "darwin":
+                fcntl.fcntl(f, fcntl.F_NOCACHE, 1)
             return int.from_bytes(f.read(28)[24:28], "big")
 
     def _pruefe_stand(self) -> None:
@@ -329,6 +339,6 @@ class Datenbank:
         with open(neben, "wb") as f:
             f.write(daten)
         os.replace(neben, name)
-        for alt in sorted(n for n in os.listdir(ziel) if n.startswith("Fotoverwaltung-") and n.endswith(".sqlite"))[:-behalten]:
+        for alt in sorted(n for n in os.listdir(ziel) if re.fullmatch(r"Fotoverwaltung-\d{4}-\d\d-\d\d\.sqlite", n))[:-behalten]:
             os.unlink(os.path.join(ziel, alt))
         return name
