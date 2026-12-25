@@ -1,5 +1,6 @@
 """Ordner einlesen und Fehlendes nachberechnen. Quelldateien werden nur gelesen, nie verändert."""
 import os
+import threading
 import time
 import unicodedata
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -11,7 +12,6 @@ from .archiv import Archiv
 from .auftrag import Auftrag
 from .datenbank import DatenbankFehler
 from .modelle import Modelle
-from .sperre import SperreFehler
 
 ENDUNGEN = (".jpg", ".jpeg", ".jpe")
 MEDIATHEKEN = (".photoslibrary", ".photolibrary", ".aplibrary", ".lrdata")
@@ -31,6 +31,33 @@ def dateien(ordner: str, fehler: list[str]):
                     fehler.append(f"{p}: {e.strerror}")
                     continue
                 yield p, s.st_size, s.st_mtime
+
+
+class Sammler:
+    """Fasst Ergebnisse zusammen: Eine Transaktion auf dem NAS dauert eine halbe Sekunde, egal ob für ein Foto oder für zwanzig.
+    Bei einem Absturz gehen höchstens die letzten Sekunden Rechenarbeit verloren."""
+
+    def __init__(self, db, a: Auftrag, hoechstens=25, sekunden=5.0):
+        self.db, self.a, self.hoechstens, self.sekunden = db, a, hoechstens, sekunden
+        self.liste, self.seit = [], time.monotonic()
+        self.schloss = threading.Lock()
+
+    def gib(self, f) -> None:
+        """f läuft später in einer Transaktion und liefert die Angaben für Auftrag.schritt."""
+        with self.schloss:
+            self.liste.append(f)
+            voll = len(self.liste) >= self.hoechstens or time.monotonic() - self.seit >= self.sekunden
+        if voll:
+            self.leere()
+
+    def leere(self) -> None:
+        with self.schloss:
+            l, self.liste, self.seit = self.liste, [], time.monotonic()
+        if l:
+            with self.db.transaktion():
+                r = [f() for f in l]
+            for x in r:
+                self.a.schritt(**x)
 
 
 def _parallel(aufgaben, arbeit, a: Auftrag, faeden: int) -> None:
@@ -70,6 +97,7 @@ def scan(archiv: Archiv, modelle: Modelle, ordner: str, ziel: str = "", faeden=2
     with Auftrag(db, "scan", ("Bestand erfassen: " if im_ziel else "Einlesen: ") + ordner, melde) as a:
         bekannt = archiv.bekannte_fundorte(t.schluessel)
         uebernommen = {z["id"] for z in db.frage("SELECT id FROM foto WHERE status='uebernommen'")}
+        summen = {z["sha256"] for z in db.frage("SELECT sha256 FROM foto")}
         offen, gesehen = [], []
         for p, g, m in dateien(ordner, a.fehler):
             rel = os.path.relpath(p, t.wurzel)
@@ -95,20 +123,26 @@ def scan(archiv: Archiv, modelle: Modelle, ordner: str, ziel: str = "", faeden=2
                 with open(p, "rb") as f:
                     daten = f.read()
                 sha = bild.pruefsumme(daten)
-                b = None if archiv.foto_id(sha) else bild.analysiere(daten, modelle)
-                with db.transaktion():
-                    id = archiv.foto_id(sha)
-                    neu = False
-                    if id is None:
-                        id, neu = archiv.einfuegen(sha, os.path.basename(p), len(daten), m, b)
-                    archiv.merke_fundort(id, t, rel, g, m)
-                    if im_ziel and archiv.foto(id)["status"] != "uebernommen":
-                        archiv.setze_uebernommen(id, os.path.relpath(p, zielwurzel))
-                a.schritt(neu=neu)
+                b = None
+                if sha not in summen:
+                    b = bild.analysiere(daten, modelle)
+                    archiv.schreibe_vorschau(sha, b.vorschau)
             except (OSError, bild.UnlesbaresBild) as e:
-                a.schritt(fehler=f"{rel}: {e}")
+                return a.schritt(fehler=f"{rel}: {e}")
 
+            def sichere(groesse=len(daten)):
+                id, neu = archiv.foto_id(sha), False
+                if id is None:
+                    id, neu = archiv.einfuegen(sha, os.path.basename(p), groesse, m, b)
+                archiv.merke_fundort(id, t, rel, g, m)
+                if im_ziel and archiv.foto(id)["status"] != "uebernommen":
+                    archiv.setze_uebernommen(id, os.path.relpath(p, zielwurzel))
+                return {"neu": neu}
+            sammler.gib(sichere)
+
+        sammler = Sammler(db, a)
         _parallel(offen, arbeit, a, faeden)
+        sammler.leere()
     return a
 
 
@@ -129,14 +163,16 @@ def gesichter(archiv: Archiv, modelle: Modelle, faeden=2, melde=None) -> Auftrag
                         daten = d.read()
                     if bild.pruefsumme(daten) != f["sha256"]:
                         continue
-                    archiv.schreibe_gesichter(id, modelle.gesicht.finde(bild.verkleinert(bild.oeffne(daten), 2400)))
-                    return a.schritt(neu=True)
+                    g = modelle.gesicht.finde(bild.verkleinert(bild.oeffne(daten), 2400))
+                    return sammler.gib(lambda: archiv.schreibe_gesichter(id, g) or {"neu": True})
                 except (OSError, bild.UnlesbaresBild):
                     continue
             fehlt[0] += 1
             a.schritt()
 
+        sammler = Sammler(archiv.db, a)
         _parallel(ids, arbeit, a, faeden)
+        sammler.leere()
         if fehlt[0]:
             a.fehler.append(f"{fehlt[0]} Originale waren nicht erreichbar. Ist der Datenträger eingebunden und zugeordnet?")
     return a
@@ -153,14 +189,14 @@ def merkmale(archiv: Archiv, modelle: Modelle, faeden=2, melde=None) -> Auftrag:
                 return
             id, sha, worte = x
             try:
-                v, themen = modelle.bild.erkenne(Image.open(archiv.vorschau(sha)).convert("RGB"))
-                archiv.setze_merkmal2(id, v, themen if worte else [])
-                a.schritt(neu=True)
+                b = Image.open(archiv.vorschau(sha)).convert("RGB")
+                v, themen = modelle.bild.erkenne(b)
+                h = bild.kennwerte(b)[0]
+                sammler.gib(lambda: archiv.setze_merkmal2(id, v, h, themen if worte else []) or {"neu": True})
             except OSError as e:
                 a.schritt(fehler=f"Vorschau {sha[:12]}: {e}")
 
+        sammler = Sammler(archiv.db, a)
         _parallel(offen, arbeit, a, faeden)
+        sammler.leere()
     return a
-
-
-__all__ = ["scan", "gesichter", "merkmale", "SperreFehler"]

@@ -1,0 +1,41 @@
+{% from 'bootstrap5/utils.html' import render_icon %}
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titel %}Photosift{% endblock %}</title>
+<link rel="icon" href="{{ url_for('static', filename='symbol.svg') }}">
+<script src="{{ url_for('static', filename='thema.js') }}"></script>
+{{ bootstrap.load_css() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='photosift.css') }}">
+</head>
+<body>
+{% block rahmen %}
+<header class="leiste">
+  <a class="marke" href="/"><img src="{{ url_for('static', filename='symbol.svg') }}" alt="" width="28" height="28">Photosift</a>
+  <nav aria-label="Bereiche">
+    {% for name, titel, symbol in bereiche %}
+    <a href="/{{ name }}" {% if bereich == name %}class="aktiv" aria-current="page"{% endif %}>{{ render_icon(symbol, '1.1em') }}<span>{{ titel }}</span>{% if name == 'sichten' %}<b id="offen" hidden></b>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <div id="lauf" class="lauf" hidden><span id="lauf-text"></span><progress id="lauf-balken" max="1" value="0"></progress></div>
+</header>
+<main class="{{ bereich }}">{% block inhalt %}{% endblock %}</main>
+<div class="modal fade" id="gross" tabindex="-1" aria-label="Großansicht">
+  <div class="modal-dialog modal-fullscreen"><div class="modal-content">
+    <div class="gross-bild"><img id="gross-klein" alt=""><img id="gross-original" alt="">
+      <button type="button" id="gross-zurueck" aria-label="Vorheriges Foto">{{ render_icon('chevron-left', '1.8em') }}</button>
+      <button type="button" id="gross-weiter" aria-label="Nächstes Foto">{{ render_icon('chevron-right', '1.8em') }}</button></div>
+    <div class="gross-leiste"><div class="text-truncate"><strong id="gross-name"></strong> <span id="gross-info"></span></div>
+      <button type="button" class="btn btn-outline-light" id="gross-wahl"></button>
+      <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Schließen</button></div>
+  </div></div>
+</div>
+<div class="toast-container position-fixed bottom-0 end-0 p-3"><div id="meldung" class="toast" role="alert"><div class="d-flex"><div class="toast-body"></div><button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="Schließen"></button></div></div></div>
+{{ bootstrap.load_js() }}
+<script src="{{ url_for('static', filename='photosift.js') }}"></script>
+{% block skript %}{% endblock %}
+{% endblock %}
+</body>
+</html>

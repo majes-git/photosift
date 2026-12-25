@@ -14,9 +14,12 @@ def naehe_aus(schwelle: float) -> float:
 
 
 def bloecke(archiv: Archiv, schwelle=0.5, pause_stunden=8.0) -> list[dict]:
-    with archiv.db.transaktion():
+    def lies():
         offen = [dict(z) for z in archiv.db.frage(f"SELECT {SPALTEN},merkmal2 FROM foto WHERE status IN ('neu','ausgewaehlt')")]
         ziel = [dict(z) for z in archiv.db.frage(f"SELECT {SPALTEN},merkmal2 FROM foto WHERE status='uebernommen' ORDER BY aufgenommen")] if offen else []
+        return offen, ziel
+
+    offen, ziel = archiv.db.lies(lies)
     if not offen:
         return []
     # Fotos mit echter Aufnahmezeit führen die Gruppen an.

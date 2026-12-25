@@ -1,0 +1,18 @@
+{% extends 'basis.html' %}
+{% block titel %}Bibliothek{% endblock %}
+{% block inhalt %}
+<section class="flaeche">
+  <form class="werkzeug" id="filter">
+    <input class="form-control" type="search" id="text" placeholder="Thema, Person, Ort, Ereignis, Datum" aria-label="Suche" autocomplete="off">
+    <select class="form-select" id="status" aria-label="Status"><option value="">Alle Fotos</option>{% for s, n in status_namen.items() %}<option value="{{ s }}" {{ 'selected' if s == 'uebernommen' }}>{{ n }}</option>{% endfor %}</select>
+    <select class="form-select" id="jahr" aria-label="Jahr"><option value="">Alle Jahre</option></select>
+    <select class="form-select" id="person" aria-label="Person"><option value="">Alle Personen</option></select>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="mitort"><label class="form-check-label" for="mitort">Mit Koordinaten</label></div>
+  </form>
+  <div class="worte" id="worte"></div>
+  <div id="inhalt" class="roll"></div>
+  <footer class="fuss"><span id="zahl"></span>{% include 'regler.html' %}</footer>
+</section>
+<aside class="angaben" id="angaben" aria-label="Angaben zum Foto"></aside>
+{% endblock %}
+{% block skript %}<script src="{{ url_for('static', filename='bibliothek.js') }}"></script>{% endblock %}

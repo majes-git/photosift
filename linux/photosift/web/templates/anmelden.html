@@ -1,0 +1,12 @@
+{% extends 'basis.html' %}
+{% block titel %}Photosift: Anmelden{% endblock %}
+{% block rahmen %}
+<main class="anmelden"><form method="post">
+  <img src="{{ url_for('static', filename='symbol.svg') }}" alt="" width="84" height="84">
+  <h1>Photosift</h1>
+  <label class="form-label" for="passwort">Passwort</label>
+  <input class="form-control form-control-lg {{ 'is-invalid' if falsch }}" type="password" id="passwort" name="passwort" autocomplete="current-password" autofocus required>
+  {% if falsch %}<div class="invalid-feedback">{{ 'Zu viele Versuche. Bitte warte fünf Minuten.' if gesperrt else 'Das Passwort stimmt nicht.' }}</div>{% endif %}
+  <button class="btn btn-primary btn-lg w-100 mt-3">Anmelden</button>
+</form></main>
+{% endblock %}

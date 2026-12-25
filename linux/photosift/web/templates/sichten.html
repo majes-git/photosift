@@ -1,0 +1,33 @@
+{% extends 'basis.html' %}
+{% block titel %}Sichten{% endblock %}
+{% block inhalt %}
+<aside id="bloecke" class="bloecke" aria-label="Zeiträume"></aside>
+<section class="flaeche">
+  <div class="werkzeug" id="werkzeug" hidden>
+    <h1 id="titel"></h1>
+    <div class="knoepfe">
+      <button class="btn btn-outline-secondary" id="vorschlag" title="Alle Einzelbilder und aus jeder Gruppe das schärfste Bild">Vorschlag auswählen</button>
+      <button class="btn btn-outline-secondary" id="alles">Alles auswählen</button>
+      <button class="btn btn-outline-secondary" id="nichts">Auswahl aufheben</button>
+      <button class="btn btn-primary" id="uebernehmen">Übernehmen …</button>
+    </div>
+  </div>
+  <div id="inhalt" class="roll"></div>
+  <footer class="fuss"><span id="zahl"></span><span class="tasten">Klick wählt aus, Umschalt-Klick einen Bereich, Doppelklick vergrößert</span>{% include 'regler.html' %}</footer>
+</section>
+<div class="modal fade" id="dialog" tabindex="-1" aria-labelledby="dialog-titel"><div class="modal-dialog modal-dialog-centered"><form class="modal-content" id="dialog-form">
+  <div class="modal-header"><h2 class="modal-title fs-5" id="dialog-titel">Fotos übernehmen</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Abbrechen"></button></div>
+  <div class="modal-body">
+    <div class="mb-3"><label class="form-label" for="datum">Datum</label><input class="form-control" type="date" id="datum" required></div>
+    <div class="mb-3"><label class="form-label" for="ereignis">Ereignis</label><select class="form-select" id="ereignis"></select></div>
+    <div id="neu-felder">
+      <div class="mb-3"><label class="form-label" for="name">Name</label><input class="form-control" id="name" placeholder="z. B. Sommerfest" autocomplete="off"></div>
+      <div class="mb-3"><label class="form-label" for="ordnername">Ordnername</label><div class="input-group"><input class="form-control" id="ordnername" autocomplete="off"><button class="btn btn-outline-secondary" type="button" id="wieder" hidden>Vorschlag</button></div></div>
+    </div>
+    <p class="ablageort">Ablage im Ziel: <strong id="ort"></strong><br><small id="ort-hinweis"></small></p>
+    <div class="form-check" id="rest-feld"><input class="form-check-input" type="checkbox" id="rest" checked><label class="form-check-label" for="rest" id="rest-text"></label></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Abbrechen</button><button class="btn btn-primary" id="los"></button></div>
+</form></div></div>
+{% endblock %}
+{% block skript %}<script src="{{ url_for('static', filename='sichten.js') }}"></script>{% endblock %}

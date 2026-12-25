@@ -44,23 +44,25 @@ class Archiv:
               geaendert=excluded.geaendert, zuletzt_gesehen=excluded.zuletzt_gesehen, datentraeger_name=excluded.datentraeger_name""",
                     (foto, t.schluessel, t.name, pfad, groesse, geaendert, time.time()))
 
-    def einfuegen(self, sha: str, dateiname: str, groesse: int, geaendert: float, b) -> tuple[int, bool]:
-        """Legt ein Foto an. Liefert (id, True), wenn es wirklich neu ist."""
+    def schreibe_vorschau(self, sha: str, daten: bytes) -> None:
         v = self.vorschau(sha)
-        os.makedirs(os.path.dirname(v), exist_ok=True)
         if not os.path.exists(v):
+            os.makedirs(os.path.dirname(v), exist_ok=True)
             neben = f"{v}.{uuid.uuid4().hex}.teil"
             with open(neben, "wb") as f:
-                f.write(b.vorschau)
+                f.write(daten)
             os.replace(neben, v)
+
+    def einfuegen(self, sha: str, dateiname: str, groesse: int, geaendert: float, b) -> tuple[int, bool]:
+        """Legt ein Foto an. Liefert (id, True), wenn es wirklich neu ist. Die Vorschau muss schon geschrieben sein."""
         with self.db.transaktion():
             if id := self.foto_id(sha):
                 return id, False
             m = b.meta
             t = m.aufgenommen if m.aufgenommen is not None else zeit.wanduhr(geaendert)
             self.db.tue("""INSERT INTO foto(sha256,dateiname,groesse,breite,hoehe,aufgenommen,zeit_geschaetzt,kamera,objektiv,iso,belichtung,
-                blende,brennweite,breitengrad,laengengrad,hoehe_meter,exif_json,dhash,schaerfe,merkmal2,erfasst)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                blende,brennweite,breitengrad,laengengrad,hoehe_meter,exif_json,dhash,schaerfe,merkmal2,erfasst,dhash_version)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)""",
                         (sha, dateiname, groesse, m.breite, m.hoehe, t, int(m.aufgenommen is None), m.kamera, m.objektiv, m.iso,
                          m.belichtung, m.blende, m.brennweite, m.breitengrad, m.laengengrad, m.hoehe_meter, m.exif_json, b.dhash,
                          b.schaerfe, b.merkmal2, time.time()))
@@ -144,9 +146,10 @@ class Archiv:
         if mit_ort:
             wo.append("breitengrad IS NOT NULL")
         b = " AND ".join(wo)
-        with self.db.transaktion():
+        def lies():
             n = self.db.eine(f"SELECT count(*) n FROM foto WHERE {b}", p)["n"]
             return [dict(z) for z in self.db.frage(f"SELECT {SPALTEN} FROM foto WHERE {b} ORDER BY aufgenommen DESC,id LIMIT ? OFFSET ?", [*p, grenze, ab])], n
+        return self.db.lies(lies)
 
     def jahre(self) -> list[int]:
         return [z["j"] for z in self.db.frage("SELECT DISTINCT CAST(strftime('%Y',aufgenommen,'unixepoch') AS INTEGER) j FROM foto ORDER BY j DESC")]
@@ -185,11 +188,12 @@ class Archiv:
 
     def ohne_merkmal2(self) -> list[tuple[int, str, bool]]:
         """(id, Prüfsumme, braucht Schlagworte). Fotos vom Mac haben schon Schlagworte aus Apples Bilderkennung."""
-        return [(z["id"], z["sha256"], z["merkmal"] is None) for z in self.db.frage("SELECT id,sha256,substr(merkmal,1,1) merkmal FROM foto WHERE merkmal2 IS NULL")]
+        return [(z["id"], z["sha256"], z["merkmal"] is None and z["m2"] is None) for z in self.db.frage(
+            "SELECT id,sha256,substr(merkmal,1,1) merkmal,substr(merkmal2,1,1) m2 FROM foto WHERE merkmal2 IS NULL OR dhash_version<1")]
 
-    def setze_merkmal2(self, id: int, merkmal: bytes, themen) -> None:
+    def setze_merkmal2(self, id: int, merkmal: bytes, dhash: int, themen) -> None:
         with self.db.transaktion():
-            self.db.tue("UPDATE foto SET merkmal2=? WHERE id=?", (merkmal, id))
+            self.db.tue("UPDATE foto SET merkmal2=?,dhash=?,dhash_version=1 WHERE id=?", (merkmal, dhash, id))
             for name, s in themen:
                 self._verknuepfe(id, name, True, s)
             if themen:

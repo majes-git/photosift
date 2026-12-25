@@ -167,7 +167,8 @@ def metadaten(b: Image.Image) -> Metadaten:
 def kennwerte(b: Image.Image) -> tuple[int, float]:
     """Wahrnehmungs-Hash (dHash, 64 Bit, vorzeichenbehaftet wie in SQLite) und Schärfe (Varianz des Laplace-Filters)."""
     g = ImageOps.grayscale(b)
-    k = np.asarray(g.resize((9, 8), Image.Resampling.LANCZOS), dtype=np.int16)
+    # Mittelwerte über 64 × 64 große Felder; das Verfahren steht genauso in Bildanalyse.swift (dhash_version 1).
+    k = np.asarray(g.resize((576, 512), Image.Resampling.LANCZOS), dtype=np.int64).reshape(8, 64, 9, 64).sum((1, 3))
     h = 0
     for bit in (k[:, :-1] < k[:, 1:]).ravel():
         h = h << 1 | int(bit)

@@ -1,0 +1,12 @@
+{% extends 'basis.html' %}
+{% block titel %}Personen{% endblock %}
+{% block inhalt %}
+<section class="flaeche"><div id="inhalt" class="roll seite"><div class="leer">Gesichter werden gebündelt …</div></div></section>
+<datalist id="namen"></datalist>
+<div class="modal fade" id="person" tabindex="-1" aria-labelledby="person-titel"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><div><h2 class="modal-title fs-5" id="person-titel"></h2><small>Klicke Gesichter an, die nicht zu dieser Person gehören.</small></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button></div>
+  <div class="modal-body gesichter" id="person-gesichter"></div>
+  <div class="modal-footer"><a class="btn btn-link me-auto" id="person-fotos">Fotos zeigen</a><button type="button" class="btn btn-outline-danger" id="person-loesen" disabled>Zuordnung lösen</button></div>
+</div></div></div>
+{% endblock %}
+{% block skript %}<script src="{{ url_for('static', filename='personen.js') }}"></script>{% endblock %}

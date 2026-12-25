@@ -1,0 +1,29 @@
+{% extends 'basis.html' %}
+{% block titel %}Einlesen{% endblock %}
+{% block inhalt %}
+<section class="flaeche"><div class="roll seite">
+  <div class="zahlen" id="zahlen"></div>
+  <div id="hinweise"></div>
+  <div class="abschnitt"><div><h2>Neue Fotos</h2><p>Durchsucht alle Unterordner nach JPEG-Dateien. Bekannte Fotos erscheinen nicht noch einmal, die Quelle bleibt unverändert.</p></div><button class="btn btn-primary" id="waehlen">Ordner wählen …</button></div>
+  <div class="abschnitt"><div><h2>Zielspeicher</h2><p id="ziel"></p></div><button class="btn btn-outline-secondary" data-art="bestand" id="bestand">Bestand erfassen</button></div>
+  <div class="abschnitt"><div><h2>Gesichter</h2><p id="gesichter"></p></div><button class="btn btn-outline-secondary" data-art="gesichter">Gesichter erkennen</button></div>
+  <div class="abschnitt"><div><h2>Ähnliche Bilder</h2><p id="abdruck"></p></div><button class="btn btn-outline-secondary" data-art="merkmale">Bildabdrücke ergänzen</button></div>
+  <h2 class="mt-5">Aufgaben</h2><p>Aufgaben laufen auf dem Rechner weiter, auch wenn du diese Seite schließt.</p><div id="auftraege"></div>
+  <h2 class="mt-5">Datenträger</h2><div id="traeger"></div>
+  <h2 class="mt-5">Einstellungen</h2>
+  <form id="einstellungen" class="row g-3">
+    <div class="col-md-6"><label class="form-label" for="jahresordner">Jahresordner</label><input class="form-control" id="jahresordner"></div>
+    <div class="col-md-6"><label class="form-label" for="ereignisordner">Ereignisordner</label><input class="form-control" id="ereignisordner"></div>
+    <div class="col-12"><small>Beispiel: <strong id="beispiel"></strong>. Platzhalter: {JJJJ} {JJ} {MM} {TT} {Monat} {Ereignis}</small></div>
+    <div class="col-md-6"><label class="form-label" for="schwelle">Ähnliche Bilder: streng bis großzügig</label><input type="range" class="form-range" id="schwelle" min="0.2" max="0.8" step="0.05"></div>
+    <div class="col-md-6"><label class="form-label" for="pause">Neues Ereignis nach so vielen Stunden Pause</label><input type="number" class="form-control" id="pause" min="1" max="72"></div>
+    <div class="col-12"><button class="btn btn-primary">Einstellungen speichern</button> <small class="ms-2">Datenbank: <span id="datenbank"></span></small></div>
+  </form>
+</div></section>
+<div class="modal fade" id="ordnerwahl" tabindex="-1" aria-labelledby="ordner-titel"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h2 class="modal-title fs-5 text-break" id="ordner-titel">Ordner wählen</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Abbrechen"></button></div>
+  <div class="modal-body p-0"><div class="list-group list-group-flush" id="ordnerliste"></div></div>
+  <div class="modal-footer"><button type="button" class="btn btn-primary" id="ordner-los" disabled>Diesen Ordner einlesen</button></div>
+</div></div></div>
+{% endblock %}
+{% block skript %}<script src="{{ url_for('static', filename='einlesen.js') }}"></script>{% endblock %}

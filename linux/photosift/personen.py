@@ -55,9 +55,11 @@ def gruppen(v: np.ndarray, guete: list[float], fotos: list[int], ids: list[int])
 
 def vorschlaege(archiv) -> list[dict]:
     """Unbenannte Gesichter gebündelt; Gruppen, die einer benannten Person ähneln, stehen zusammen und vorn."""
-    with archiv.db.transaktion():
+    def lies():
         alle = [z for z in archiv.db.frage("SELECT id,foto_id,person_id,qualitaet,merkmal FROM gesicht WHERE verworfen=0") if z["merkmal"] and len(z["merkmal"]) == 2048]
-        namen = {p["id"]: p["name"] for p in archiv.personen()}
+        return alle, {p["id"]: p["name"] for p in archiv.personen()}
+
+    alle, namen = archiv.db.lies(lies)
     if not alle:
         return []
     v = np.frombuffer(b"".join(z["merkmal"] for z in alle), np.float32).reshape(len(alle), -1)

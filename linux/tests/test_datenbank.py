@@ -96,11 +96,14 @@ def test_alte_datenbank_der_mac_app(tmp_path):
     c.close()
     db = Datenbank(str(tmp_path))
     assert db.eine("SELECT name FROM person")["name"] == "Oma"
-    assert db.eine("PRAGMA user_version")[0] == 3 and db.eine("PRAGMA journal_mode")[0] == "delete"
+    assert db.eine("PRAGMA user_version")[0] == 3 and (tmp_path / DATEI).read_bytes()[18:20] == b"\1\1"  # nicht mehr WAL
 
 
 def test_neuere_version_wird_abgelehnt(tmp_path):
-    Datenbank(str(tmp_path)).tue("PRAGMA user_version=99")
+    Datenbank(str(tmp_path))
+    c = sqlite3.connect(tmp_path / DATEI)
+    c.execute("PRAGMA user_version=99")
+    c.close()
     with pytest.raises(DatenbankFehler, match="neueren"):
         Datenbank(str(tmp_path))
 
@@ -110,3 +113,27 @@ def test_sicherung(tmp_path):
     db.tue("INSERT INTO person(name) VALUES('A')")
     p = db.sichere()
     assert sqlite3.connect(p).execute("SELECT name FROM person").fetchone() == ("A",) and db.sichere() is None
+
+
+def test_lesen_waehrend_ein_anderer_schreibt(tmp_path):
+    """Zwei Zeilen werden stets gemeinsam geändert; ein Leser darf nie eine halbe Änderung sehen."""
+    db = Datenbank(str(tmp_path))
+    with db.transaktion():
+        db.tue("INSERT INTO person(id,name) VALUES(1,'0 a'),(2,'0 b')")
+    code = f"""
+from photosift.datenbank import Datenbank
+import time
+db, ende, i = Datenbank({str(tmp_path)!r}), time.time() + 2.5, 0
+while time.time() < ende:
+    i += 1
+    with db.transaktion():
+        for n in (1, 2): db.tue("UPDATE person SET name=? WHERE id=?", (f"{{i}} {{'xab'[n]}}", n))
+    time.sleep(.01)
+"""
+    p = subprocess.Popen([sys.executable, "-c", code])
+    gesehen = set()
+    while p.poll() is None:
+        a, b = db.lies(lambda: (db.eine("SELECT name FROM person WHERE id=1")[0], db.eine("SELECT name FROM person WHERE id=2")[0]))
+        assert a.split()[0] == b.split()[0]
+        gesehen.add(a)
+    assert p.returncode == 0 and len(gesehen) > 5
