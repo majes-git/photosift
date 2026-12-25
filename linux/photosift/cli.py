@@ -94,7 +94,7 @@ def einsortieren(k, a):
     print(r.ergebnis)
     if a.ohne_einlesen or r.stopp.is_set():
         return code
-    return _schluss(einlesen.scan(archiv, _modelle(k), k.rohdaten, k.ziel, k.faeden, _anzeige("Einlesen"))) or code
+    return _schluss(einlesen.scan(archiv, _modelle(k), k.rohdaten, k.ziel, k.faeden, _anzeige("Einlesen"), os.path.join(k.rohdaten, e.SONSTIGES))) or code
 
 
 def gesichter(k, a):
