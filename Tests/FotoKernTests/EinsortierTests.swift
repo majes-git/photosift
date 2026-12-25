@@ -190,3 +190,18 @@ private func film(_ zeit: Int, _ fuell: UInt8 = 0) -> Data {
         #expect(a.inhalt(a.u.quelle).isEmpty)
     }
 }
+
+@Test(arguments: ["IMG.JPG", "IMG.xmp"]) func gruppeWartetGemeinsam(gestoert: String) throws {
+    let a = try Ablage(), q = a.u.quelle
+    try a.u.bild("IMG.JPG", start: 1)
+    try a.u.bild("andere.JPG", start: 2)
+    for n in ["IMG.CR3", "IMG.xmp"] { try Data(n.utf8).write(to: q.appendingPathComponent(n)) }
+    let p = q.appendingPathComponent(gestoert).path
+    chmod(p, 0)
+    let e = try a.los()
+    chmod(p, 0o644)
+    #expect(e.fehler.count == 1 && e.einsortiert == 1 && e.verarbeitet == 4, "\(e)")
+    #expect(a.inhalt(q) == ["IMG.CR3", "IMG.JPG", "IMG.xmp"] && a.inhalt(a.roh) == ["2024-07/andere.JPG"])
+    #expect(try a.los().einsortiert == 3)
+    #expect(a.inhalt(q).isEmpty && a.inhalt(a.roh).count == 4)
+}
