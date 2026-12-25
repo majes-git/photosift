@@ -51,31 +51,93 @@ public struct Einleser: Sendable {
         e.gefunden = dateien.count
         fortschritt(e)
 
-        await withTaskGroup(of: Result<Bool, Error>.self) { gruppe in
-            var naechste = 0
-            func starte() {
-                guard naechste < dateien.count, !Task.isCancelled else { return }
-                let d = dateien[naechste]; naechste += 1
-                gruppe.addTask(priority: .utility) {
-                    await Self.blockierend { Result { try verarbeite(d, zielwurzel) }.mapError { Dateifehler(datei: d.pfad, grund: $0) } }
-                }
-            }
-            for _ in 0..<max(1, parallel) { starte() }
-            var letzte = Date.distantPast
-            while let r = await gruppe.next() {
-                e.verarbeitet += 1
-                switch r {
-                case .success(true): e.neu += 1
-                case .success(false): e.bekannt += 1
-                case .failure(let f): e.fehler.append(f.localizedDescription)
-                }
-                if letzte.timeIntervalSinceNow < -0.1 { fortschritt(e); letzte = Date() }
-                starte()
-            }
+        // Unverändert seit dem letzten Mal: kein erneutes Lesen nötig.
+        let bekannt = try archiv.bekannteFundorte(traeger.schluessel)
+        let imZiel = zielwurzel == nil ? [] : Set(try archiv.uebernommeneHashes().map(\.0))
+        var offen: [Datei] = [], gesehen: [String] = []
+        for d in dateien {
+            guard let b = bekannt[d.pfad.precomposedStringWithCanonicalMapping] else { offen.append(d); continue }
+            if b.groesse == d.groesse, abs(b.geaendert - d.geaendert.timeIntervalSince1970) < 2, zielwurzel == nil || imZiel.contains(b.foto) { gesehen.append(b.pfad) }
+            else { offen.append(Datei(url: d.url, traeger: d.traeger, pfad: b.pfad, groesse: d.groesse, geaendert: d.geaendert)) }
         }
-        e.abgebrochen = e.verarbeitet < e.gefunden
+        for i in stride(from: 0, to: gesehen.count, by: 500) { try archiv.gesehen(traeger.schluessel, gesehen[i..<min(i + 500, gesehen.count)]) }
+        e.verarbeitet = gesehen.count
+        e.bekannt = gesehen.count
+        fortschritt(e)
+
+        let a = try Auftrag(archiv, art: "scan", titel: (zielwurzel == nil ? "Einlesen: " : "Bestand erfassen: ") + ordner.path)
+        return try await abarbeiten(offen, e, a, parallel, { d in
+            do { return try verarbeite(d, zielwurzel) } catch { throw Dateifehler(datei: d.pfad, grund: error) }
+        }, fortschritt)
+    }
+
+    /// Ergebnis der Rechenarbeit: läuft später zusammen mit anderen in einer Transaktion. true, wenn etwas Neues entstand.
+    typealias Schreibschritt = @Sendable () throws -> Bool
+
+    /// Rechnet parallel und schreibt gesammelt: Eine Transaktion auf dem NAS dauert eine halbe Sekunde, egal ob für ein Foto oder für zwanzig.
+    /// Fehler in `arbeit` betreffen nur dieses eine Foto, ein Datenbankfehler beendet alles. `nil` heißt: Original nicht erreichbar.
+    private func abarbeiten<T: Sendable>(_ liste: [T], _ anfang: Einleseergebnis, _ auftrag: Auftrag?, _ parallel: Int,
+                                         _ arbeit: @escaping @Sendable (T) throws -> Schreibschritt?,
+                                         _ fortschritt: @escaping @Sendable (Einleseergebnis) -> Void) async throws -> Einleseergebnis {
+        var e = anfang
+        var stapel: [Schreibschritt] = [], geschrieben = Date(), halt = false
+
+        func schreibe(beendet: String? = nil) async throws {
+            let s = stapel, archiv = archiv
+            stapel = []
+            let vorher = e
+            let (neu, stopp) = try await Self.imHintergrund { () throws -> (Int, Bool) in
+                try archiv.db.transaktion {
+                    var neu = 0, stand = vorher
+                    for x in s where try x() { neu += 1 }
+                    stand.neu += neu
+                    return (neu, try auftrag?.melde(stand, beendet: beendet) ?? false)
+                }
+            }
+            e.neu += neu
+            e.bekannt += s.count - neu
+            halt = halt || stopp
+            geschrieben = Date()
+        }
+
+        do {
+            try await withThrowingTaskGroup(of: Result<Schreibschritt?, Error>.self) { gruppe in
+                var naechste = 0
+                func starte() {
+                    guard naechste < liste.count, !Task.isCancelled, !halt else { return }
+                    let x = liste[naechste]; naechste += 1
+                    gruppe.addTask(priority: .utility) { await Self.blockierend { Result { try arbeit(x) } } }
+                }
+                for _ in 0..<max(1, parallel) { starte() }
+                var letzte = Date.distantPast
+                while let r = try await gruppe.next() {
+                    e.verarbeitet += 1
+                    switch r {
+                    case .success(let s?): stapel.append(s)
+                    case .success(nil): e.nichtErreichbar += 1
+                    case .failure(let f): e.fehler.append(f.localizedDescription)
+                    }
+                    starte() // vor dem Schreiben, damit die Rechenarbeit dabei weiterläuft
+                    if stapel.count >= 25 || geschrieben.timeIntervalSinceNow < -5 { try await schreibe() }
+                    if letzte.timeIntervalSinceNow < -0.1 { fortschritt(e); letzte = Date() }
+                }
+            }
+            e.abgebrochen = e.verarbeitet < e.gefunden
+            try await schreibe(beendet: e.abgebrochen ? "angehalten" : "fertig")
+        } catch {
+            e.fehler.append(error.localizedDescription)
+            let stand = e
+            try? await Self.imHintergrund { _ = try auftrag?.melde(stand, beendet: "abgebrochen") }
+            throw error
+        }
         fortschritt(e)
         return e
+    }
+
+    private static func imHintergrund<T: Sendable>(_ arbeit: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in
+            DispatchQueue.global(qos: .utility).async { c.resume(with: Result { try arbeit() }) }
+        }
     }
 
     /// Vision wartet intern auf andere Threads. Im Threadpool von Swift Concurrency kann das alles blockieren,
@@ -100,39 +162,42 @@ public struct Einleser: Sendable {
         var e = Einleseergebnis()
         e.gefunden = ids.count
         fortschritt(e)
-        await withTaskGroup(of: Result<Bool, Error>.self) { gruppe in
-            var naechste = 0
-            func starte() {
-                guard naechste < ids.count, !Task.isCancelled else { return }
-                let id = ids[naechste]; naechste += 1
-                gruppe.addTask(priority: .utility) { await Self.blockierend { Result { try gesichterNeu(id) } } }
-            }
-            for _ in 0..<4 { starte() }
-            while let r = await gruppe.next() {
-                e.verarbeitet += 1
-                switch r {
-                case .success(true): e.neu += 1
-                case .success(false): e.nichtErreichbar += 1
-                case .failure(let f): e.fehler.append(f.localizedDescription)
-                }
-                fortschritt(e)
-                starte()
-            }
-        }
-        e.abgebrochen = e.verarbeitet < e.gefunden
-        return e
+        guard !ids.isEmpty else { return e }
+        return try await abarbeiten(ids, e, try Auftrag(archiv, art: "gesichter", titel: "Gesichter erkennen"), 4, { try gesichterNeu($0) }, fortschritt)
     }
 
-    /// false, wenn gerade kein Original erreichbar ist.
-    private func gesichterNeu(_ id: Int64) throws -> Bool {
-        guard let f = try archiv.foto(id: id) else { return false }
+    /// nil, wenn gerade kein Original erreichbar ist.
+    private func gesichterNeu(_ id: Int64) throws -> Schreibschritt? {
+        guard let f = try archiv.foto(id: id) else { return nil }
+        if try archiv.hatAktuelleGesichter(id) { return { false } } // Ein anderer Rechner war schneller.
         for u in try archiv.erreichbareDateien(id) {
             guard let d = try? Data(contentsOf: u), Bildanalyse.pruefsumme(d) == f.sha256,
                   let q = CGImageSourceCreateWithData(d as CFData, nil), let g = try Bildanalyse.gesichter(q) else { continue }
-            try archiv.schreibeGesichter(id, g)
-            return true
+            return {
+                if try archiv.hatAktuelleGesichter(id) { return false }
+                try archiv.schreibeGesichter(id, g)
+                return true
+            }
         }
-        return false
+        return nil
+    }
+
+    /// Ergänzt aus den Vorschaubildern, was auf Linux erfassten Fotos fehlt, und bringt alte dHashes auf das gemeinsame Verfahren.
+    public func abdrueckeErgaenzen(fortschritt: @escaping @Sendable (Einleseergebnis) -> Void = { _ in }) async throws -> Einleseergebnis {
+        let offen = try archiv.ohneAbdruck()
+        var e = Einleseergebnis()
+        e.gefunden = offen.count
+        guard !offen.isEmpty else { return e }
+        fortschritt(e)
+        return try await abarbeiten(offen, e, nil, 4, { x in
+            guard let q = CGImageSourceCreateWithURL(archiv.vorschau(sha: x.sha) as CFURL, nil), let bild = Bildanalyse.verkleinert(q, 640) else {
+                throw Dateifehler(datei: "Vorschau \(x.sha.prefix(12))", grund: UnlesbaresBild())
+            }
+            var b: Bilddaten?
+            if x.ohneVision { var n = Bilddaten(); try Bildanalyse.erkennen(bild, &n); b = n }
+            let hash = Bildanalyse.kennwerte(bild).0, neu = b
+            return { try archiv.setzeAbdruck(x.foto, dhash: hash, neu); return true }
+        }, fortschritt)
     }
 
     struct Dateifehler: LocalizedError {
@@ -164,22 +229,22 @@ public struct Einleser: Sendable {
         return r
     }
 
-    private func verarbeite(_ d: Datei, _ zielwurzel: URL?) throws -> Bool {
-        var id: Int64, neu = false
-        if let bekannt = try archiv.bekannterFundort(d.traeger.schluessel, d.pfad, d.groesse, d.geaendert.timeIntervalSince1970) {
-            id = bekannt // Unverändert seit dem letzten Mal: kein erneutes Lesen nötig.
-        } else {
-            let daten = try Data(contentsOf: d.url)
-            let sha = Bildanalyse.pruefsumme(daten)
-            if let b = try archiv.fotoID(sha: sha) { id = b } else {
-                (id, neu) = try archiv.einfuegen(sha: sha, datei: d, try Bildanalyse.analysiere(daten))
+    private func verarbeite(_ d: Datei, _ zielwurzel: URL?) throws -> Schreibschritt {
+        let daten = try Data(contentsOf: d.url)
+        let sha = Bildanalyse.pruefsumme(daten)
+        let b = try archiv.fotoID(sha: sha) == nil ? try Bildanalyse.analysiere(daten) : nil
+        if let b { try archiv.schreibeVorschau(sha, b.vorschau) }
+        let zielpfad = zielwurzel.map { relativ(d.url, zu: $0) }
+        return {
+            var id = try archiv.fotoID(sha: sha), neu = false
+            if id == nil {
+                guard let b else { throw DatenbankFehler(text: "Foto ist aus der Datenbank verschwunden") }
+                (id, neu) = try archiv.einfuegen(sha: sha, datei: d, b)
             }
+            try archiv.merkeFundort(id!, d)
+            if let zielpfad, let f = try archiv.foto(id: id!), f.status != .uebernommen { try archiv.setzeUebernommen(id!, zielpfad: zielpfad) }
+            return neu
         }
-        try archiv.merkeFundort(id, d)
-        if let z = zielwurzel, let f = try archiv.foto(id: id), f.status != .uebernommen {
-            try archiv.setzeUebernommen(id, zielpfad: relativ(d.url, zu: z))
-        }
-        return neu
     }
 }
 

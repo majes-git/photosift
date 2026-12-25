@@ -45,7 +45,7 @@ public final class Gesichtsmodell: @unchecked Sendable {
     }
 }
 
-public struct Gesichtsfund {
+public struct Gesichtsfund: Sendable {
     public var rahmen: CGRect
     public var merkmal: Data
     /// Aufnahmequalität laut Vision, 0…1

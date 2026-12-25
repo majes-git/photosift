@@ -5,7 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 
-public struct Bilddaten {
+public struct Bilddaten: Sendable {
     public var breite = 0, hoehe = 0
     public var aufgenommen: Date?
     public var kamera: String?, objektiv: String?
@@ -127,11 +127,29 @@ public enum Bildanalyse {
         return p
     }
 
+    /// Helligkeit nach ITU-R 601 aus sRGB-Werten, wie sie auch Pillow auf Linux berechnet.
+    private static func helligkeit(_ bild: CGImage, _ b: Int, _ h: Int) -> [UInt8] {
+        var p = [UInt8](repeating: 0, count: b * h * 4)
+        p.withUnsafeMutableBytes {
+            let c = CGContext(data: $0.baseAddress, width: b, height: h, bitsPerComponent: 8, bytesPerRow: b * 4,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            c?.interpolationQuality = .high
+            c?.draw(bild, in: CGRect(x: 0, y: 0, width: b, height: h))
+        }
+        return (0..<(b * h)).map { i in
+            let r = Int(p[i * 4]) * 19595, g = Int(p[i * 4 + 1]) * 38470, bl = Int(p[i * 4 + 2]) * 7471
+            return UInt8((r + g + bl + 0x8000) >> 16)
+        }
+    }
+
     /// Wahrnehmungs-Hash (dHash, 64 Bit) und Schärfe (Varianz des Laplace-Filters).
     static func kennwerte(_ bild: CGImage) -> (UInt64, Double) {
-        let k = grau(bild, 9, 8)
+        // Mittelwerte über 64 × 64 große Felder; das Verfahren steht genauso in linux/photosift/bild.py (dhash_version 1).
+        let k = helligkeit(bild, 576, 512)
+        var felder = [Int](repeating: 0, count: 72)
+        for y in 0..<512 { for x in 0..<576 { felder[(y >> 6) * 9 + (x >> 6)] += Int(k[y * 576 + x]) } }
         var hash: UInt64 = 0
-        for y in 0..<8 { for x in 0..<8 { hash = hash << 1 | (k[y * 9 + x] < k[y * 9 + x + 1] ? 1 : 0) } }
+        for y in 0..<8 { for x in 0..<8 { hash = hash << 1 | (felder[y * 9 + x] < felder[y * 9 + x + 1] ? 1 : 0) } }
 
         let n = 512, g = grau(bild, n, n)
         var summe = 0.0, quadrat = 0.0

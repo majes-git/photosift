@@ -41,7 +41,12 @@ public struct Gruppierung: Sendable {
 
     public func bloecke(_ archiv: Archiv) throws -> [Aufnahmeblock] {
         // Fotos mit echter Aufnahmezeit führen die Gruppen an.
-        let offen = try archiv.offeneFotos().sorted {
+        let (offeneFotos, imZiel, hashes) = try archiv.db.lies {
+            let o = try archiv.offeneFotos()
+            guard let von = o.first?.0.aufgenommen, let bis = o.last?.0.aufgenommen else { return (o, [(Foto, Data)](), [(Int64, UInt64)]()) }
+            return (o, try archiv.uebernommeneFotos(von: von.addingTimeInterval(-serienFenster), bis: bis.addingTimeInterval(serienFenster)), try archiv.uebernommeneHashes())
+        }
+        let offen = offeneFotos.sorted {
             ($0.0.zeitGeschaetzt ? 1 : 0, $0.0.aufgenommen, $0.0.id) < ($1.0.zeitGeschaetzt ? 1 : 0, $1.0.aufgenommen, $1.0.id)
         }
         guard !offen.isEmpty else { return [] }
@@ -51,10 +56,6 @@ public struct Gruppierung: Sendable {
         for f in offen {
             if let i = gruppen.lastIndex(where: { aehnlich($0[0], f) }) { gruppen[i].append(f) } else { gruppen.append([f]) }
         }
-
-        let zeiten = offen.map(\.0.aufgenommen)
-        let imZiel = try archiv.uebernommeneFotos(von: zeiten.min()!.addingTimeInterval(-serienFenster), bis: zeiten.max()!.addingTimeInterval(serienFenster))
-        let hashes = try archiv.uebernommeneHashes()
 
         var ergebnis: [Bildgruppe] = []
         for g in gruppen {
