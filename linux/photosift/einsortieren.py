@@ -139,23 +139,29 @@ def _name(e: Eintrag, n: int) -> str:
     return f"{bereinigt(e.stamm)}{'' if n == 1 else f'-{n}'}{e.rest}"
 
 
-def _nummer(ordner: str, neue: list[Eintrag], doppelte: list[tuple[Eintrag, str]]) -> int:
-    """Eine Nummer für die ganze Gruppe, damit Begleitdateien zu ihrem Foto passen. Liegt ein Mitglied schon dort, gilt möglichst seine."""
+def _nummer(ordner: str, neue: list[Eintrag], zuerst: int | None) -> int:
+    """Eine Nummer für die ganze Gruppe, damit Begleitdateien zu ihrem Foto passen. zuerst: die eines dort schon vorhandenen Mitglieds."""
     # Ohne Groß/Klein, weil Mac und Windows IMG.JPG und img.jpg nicht unterscheiden.
     gleich = lambda t: unicodedata.normalize("NFC", t).lower()
     belegt = {gleich(t) for t in os.listdir(ordner)} if os.path.isdir(ordner) else set()
 
     def frei(n):
         return not any(gleich(_name(e, n)) in belegt for e in neue)
-    for e, da in doppelte:
-        basis = bereinigt(e.stamm)
-        if os.path.dirname(da) == ordner and (m := re.fullmatch(re.escape(basis) + r"(?:-([1-9]\d{0,5}))?" + re.escape(e.rest), os.path.basename(da), re.I)):
-            if frei(n := int(m[1] or 1)):
-                return n
+    if zuerst and frei(zuerst):
+        return zuerst
     n = 1
     while not frei(n):
         n += 1
     return n
+
+
+def _vorhandene_nummer(ordner: str, doppelte: list[tuple[Eintrag, str]]) -> int | None:
+    for e, da in doppelte:
+        gleich = lambda t: unicodedata.normalize("NFC", t)
+        if e.medium and os.path.dirname(da) == ordner and (m := re.fullmatch(
+                re.escape(gleich(bereinigt(e.stamm))) + r"(?:-([1-9]\d{0,5}))?", gleich(zerlegt(os.path.basename(da))[0]), re.I)):
+            return int(m[1] or 1)
+    return None
 
 
 def _benenne(von: str, ordner: str, e: Eintrag, n: int) -> str:
@@ -211,7 +217,7 @@ def _raeume_auf(incoming: str, geleert: set[str]) -> int:
     """Entfernt Systemdateien und leere Unterordner. Liefert, wie viel Unantastbares liegen bleibt."""
     bleibt, besucht = 0, []
     for w, ordner, namen in os.walk(incoming):
-        bleibt += sum(o.lower().endswith(MEDIATHEKEN) for o in ordner) + sum(os.path.islink(os.path.join(w, o)) for o in ordner)
+        bleibt += sum(not betreten(o, namen) or os.path.islink(os.path.join(w, o)) for o in ordner)
         ordner[:] = [o for o in ordner if betreten(o, namen)]
         besucht.append(w)
         for n in namen:
@@ -228,8 +234,9 @@ def _raeume_auf(incoming: str, geleert: set[str]) -> int:
     for w in reversed(besucht[1:]):  # Unterordner vor ihrem Elternordner, Incoming selbst nie
         try:
             if w in geleert or abs(time.time() - os.stat(w).st_ctime) >= RUHE:
-                os.rmdir(w)  # scheitert, sobald noch etwas darin liegt
-                geleert.add(os.path.dirname(w))
+                if not os.listdir(w):  # macOS entfernt mit rmdir auch übrige ._-Dateien, ohne zu fragen
+                    os.rmdir(w)
+                    geleert.add(os.path.dirname(w))
         except OSError:
             pass
     return bleibt
@@ -334,10 +341,12 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
                     a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
             gruppe = [e for e in gruppe if e.pfad in stand]
             neue: dict[str, list[Eintrag]] = {}
+            begleitet = any(e.medium and not e.kaputt for e in gruppe)
             for e in gruppe:
                 abdruck, summe = stand[e.pfad]
                 try:
-                    if da := duplikat(abdruck[0], summe):
+                    # Begleitdateien sehen oft bei vielen Fotos gleich aus. Doppelt sind sie nur neben demselben Foto, siehe unten.
+                    if not (begleitet and e.endung in BEGLEITER) and (da := duplikat(abdruck[0], summe)):
                         _entferne(e.pfad, abdruck, da)
                         duplikate += 1
                         doppelte.append((e, da))
@@ -348,16 +357,32 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
                     a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
             for rel, l in neue.items():
                 ordner, n = os.path.join(rohdaten, rel), None
+                zuerst = _vorhandene_nummer(ordner, doppelte)
+                # Kommt ein neues Foto mit, gehört eine gleichnamige Begleitdatei in Rohdaten zu einem anderen Foto.
+                neben = zuerst or (None if any(e.medium for e in l) else 1)
+                offen = []
                 for e in l:
+                    abdruck, summe = stand[e.pfad]
+                    da = os.path.join(ordner, _name(e, neben)) if neben and begleitet and e.endung in BEGLEITER and abdruck[0] else None
+                    try:
+                        if da and os.path.isfile(da) and os.path.getsize(da) == abdruck[0] and pruefsumme(da, lebenszeichen) == summe:
+                            _entferne(e.pfad, abdruck, da)
+                            duplikate += 1
+                            erledigt(e, da, summe, False)
+                        else:
+                            offen.append(e)
+                    except (UebernahmeFehler, OSError) as x:
+                        a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
+                for e in offen:
                     abdruck, summe = stand[e.pfad]
                     try:
                         # Zwei gleiche Dateien derselben Gruppe: Die erste liegt inzwischen dort.
-                        if da := duplikat(abdruck[0], summe):
+                        if not (begleitet and e.endung in BEGLEITER) and (da := duplikat(abdruck[0], summe)):
                             _entferne(e.pfad, abdruck, da)
                             duplikate += 1
                             erledigt(e, da, summe, False)
                             continue
-                        n = n or _nummer(ordner, l, doppelte)
+                        n = n or _nummer(ordner, offen, zuerst)
                         neu = _lege_ab(e, summe, abdruck, ordner, n, lebenszeichen)
                     except (UebernahmeFehler, OSError) as x:
                         a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")

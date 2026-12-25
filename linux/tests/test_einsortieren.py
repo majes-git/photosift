@@ -176,7 +176,7 @@ def test_was_liegen_bleibt(archiv, o, monkeypatch):
     bleibt = ["._echt.jpg", ".versteckt.jpg", "@eaDir/klein.jpg", "X.photoslibrary/originals/klein.jpg", "link.jpg"]
     assert baum(i) == bleibt and (i / "X.photoslibrary/leer").is_dir()
     assert baum(r) == ["echt.jpg", "ohne-datum/zukunft.jpg", "sonstiges/abgebrochen.jpg"] and len(x.fehler) == 1
-    assert "4 bleiben in Incoming" in x.ergebnis
+    assert "5 bleiben in Incoming" in x.ergebnis
     # Kommt eine Datei gerade erst an, wartet ihre ganze Gruppe, und ihr Ordner bleibt stehen.
     monkeypatch.setattr(einsortieren, "RUHE", 10)
     (i / "neu").mkdir()
@@ -202,3 +202,21 @@ def test_nummer_ohne_gross_klein(archiv, o):
     (i / "IMG.JPG").write_bytes(foto(2))
     einsortieren.einsortieren(archiv, str(i), str(r))
     assert baum(r) == ["2024-07/IMG-2.JPG", "2024-07/img.jpg"]
+
+
+def test_gleiche_begleitdateien_verschiedener_fotos(archiv, o):
+    i, r = o
+    def fuelle():
+        for d in ("SD", "USB"):
+            (i / d).mkdir()
+            (i / d / "IMG.xmp").write_bytes(b"gleich")
+        (i / "SD/IMG.JPG").write_bytes(foto(1))
+        (i / "USB/IMG.JPG").write_bytes(foto(2))
+    fuelle()
+    einsortieren.einsortieren(archiv, str(i), str(r))
+    soll = ["2024-07/IMG-2.JPG", "2024-07/IMG-2.xmp", "2024-07/IMG.JPG", "2024-07/IMG.xmp"]
+    assert baum(r) == soll
+    # Dieselben Karten noch einmal: nichts kommt dazu.
+    fuelle()
+    x = einsortieren.einsortieren(archiv, str(i), str(r))
+    assert baum(r) == soll and list(i.iterdir()) == [] and "4 Duplikate" in x.ergebnis

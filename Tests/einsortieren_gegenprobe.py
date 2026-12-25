@@ -90,6 +90,10 @@ def faelle(o):
                  "Käse/leer.txt": b"", "ohne.xmp": b"o", "h.heic": bytes(300) + tiff("2022:02:02 02:02:02"), "f.raf": b"FUJIFILMCCD-RAW " + bytes(90) + tiff(o=">"),
                  "roh.nef": tiff("2021:01:31 23:59:59"), "roh2.arw": b"kaputt", "p.png": b"png", ".DS_Store": b"x", "Käse/Thumbs.db": b"x"}.items():
         (i / n).write_bytes(d)
+    for n, d in enumerate(("SD", "USB")):  # gleicher Name, gleiche XMP-Datei, verschiedene Fotos
+        (i / d).mkdir()
+        (i / d / "DSC.JPG").write_bytes(foto(50 + n))
+        (i / d / "DSC.xmp").write_bytes(b"gleich")
     (i / ".versteckt.jpg").write_bytes(foto(14))
     (i / "@eaDir/klein.jpg").write_bytes(foto(15))
     (i / "X.photoslibrary/y.jpg").write_bytes(foto(16))
