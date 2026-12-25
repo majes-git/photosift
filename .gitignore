@@ -14,3 +14,9 @@ Vorschauen/
 *.JPEG
 *.ls.txt
 .env*
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+*.onnx

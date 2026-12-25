@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "photosift"
+version = "0.1.0"
+description = "Fotos einlesen, sichten und ablegen: Kommandozeile und Weboberfläche"
+requires-python = ">=3.11"
+dependencies = ["flask>=3.1", "bootstrap-flask>=2.5", "waitress>=3.0", "pillow>=11", "numpy>=2.0", "onnxruntime>=1.20"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+photosift = "photosift.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["photosift*"]
+
+[tool.setuptools.package-data]
+photosift = ["*.npz", "*.json", "web/templates/*", "web/static/*"]
