@@ -1,4 +1,6 @@
-"""Incoming leeren: jede Datei einmal nach Rohdaten/JJJJ-MM. Die einzige Stelle, an der Photosift Originale löscht, und nur in Incoming.
+"""Incoming leeren: jede Datei einmal nach Rohdaten. Die einzige Stelle, an der Photosift Originale löscht, und nur in Incoming.
+
+Fotos und Videos kommen nach JJJJ-MM oder ohne-datum, Begleitdateien zu ihrem Foto, alles Übrige nach sonstiges.
 
 Gelöscht wird erst, wenn eine Datei in Rohdaten in diesem Lauf gelesen wurde und dieselbe Prüfsumme hat. Ein Eintrag in der
 Datenbank genügt dafür nicht. Das Verfahren muss zur Mac-App passen.
@@ -6,29 +8,36 @@ Datenbank genügt dafür nicht. Das Verfahren muss zur Mac-App passen.
 import errno
 import hashlib
 import os
-import shutil
+import re
+import stat
 import time
 import unicodedata
 import uuid
+from dataclasses import dataclass
 
-from . import bild, traeger, zeit
+from . import aufnahmezeit, bild, traeger, zeit
 from .ablage import UebernahmeFehler, _umbenennen_ohne_ersetzen, bereinigt, pruefe_ziel
 from .archiv import Archiv
 from .auftrag import Auftrag
-from .einlesen import ENDUNGEN, Sammler, betreten, dateien
+from .einlesen import ENDUNGEN, MEDIATHEKEN, Sammler, betreten
 
-OHNE_DATUM = "ohne-datum"
+OHNE_DATUM, SONSTIGES = "ohne-datum", "sonstiges"
+FOTOS = set("jpg jpeg jpe heic heif hif cr2 cr3 crw nef nrw arw srf sr2 raf orf rw2 rwl dng pef srw x3f 3fr iiq erf mrw kdc dcr gpr tif tiff png".split())
+VIDEOS = set("mov mp4 m4v avi mts m2ts mpg mpeg 3gp wmv mkv insv lrv".split())
+MIT_MVHD = {"mov", "mp4", "m4v", "3gp", "insv", "lrv"}
+BEGLEITER = set("xmp aae thm wav pp3 dop lrc srt".split())
 RUHE = 10.0  # Sekunden; jüngere Dateien werden vielleicht gerade noch hineinkopiert
 
 
-def pruefsumme(pfad: str) -> str:
-    """Liest möglichst am Zwischenspeicher vorbei, damit wirklich der Speicher geprüft wird."""
+def pruefsumme(pfad: str, takt=lambda: None) -> str:
+    """Liest möglichst am Zwischenspeicher vorbei, damit wirklich der Speicher geprüft wird. takt läuft bei langen Videos mit."""
     h = hashlib.sha256()
     with open(pfad, "rb") as f:
         if hasattr(os, "posix_fadvise"):
             os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
         while t := f.read(1 << 20):
             h.update(t)
+            takt()
     return h.hexdigest()
 
 
@@ -44,16 +53,65 @@ def pruefe_ordner(incoming: str, rohdaten: str, ziel: str) -> None:
                 raise UebernahmeFehler(f"Die Ordner dürfen nicht ineinander liegen: {a} und {b}")
 
 
-def monatsordner(pfad: str) -> str:
-    """Nach der Aufnahmezeit in den EXIF-Daten. Das Dateidatum ist nach dem Kopieren oft falsch und zählt deshalb nicht."""
-    with open(pfad, "rb") as f:
-        daten = f.read()
-    if not bild.vollstaendig(daten):
+def aufgenommen(pfad: str, endung: str) -> float | None:
+    """Zeit aus der Datei selbst. Das Dateidatum ist nach dem Kopieren oft falsch und zählt deshalb nicht.
+    Nur JPEGs werden dekodiert; ob ein RAW lesbar ist, hinge sonst vom Rechner ab."""
+    if os.path.getsize(pfad) == 0:
         raise bild.UnlesbaresBild()
-    b = bild.oeffne(daten)
-    t = bild.metadaten(b).aufgenommen
-    bild.verkleinert(b, 64)  # scheitert an abgebrochenen Dateien, die dann in Incoming bleiben
-    return OHNE_DATUM if t is None or t > zeit.wanduhr(time.time()) + 86400 else f"{zeit.datum(t):%Y-%m}"
+    if "." + endung in ENDUNGEN:
+        with open(pfad, "rb") as f:
+            daten = f.read()
+        if not bild.vollstaendig(daten):
+            raise bild.UnlesbaresBild()
+        b = bild.oeffne(daten)
+        t = bild.metadaten(b).aufgenommen
+        bild.verkleinert(b, 64)  # scheitert an beschädigten Dateien
+    elif endung in FOTOS:
+        t = aufnahmezeit.bild(pfad)
+    else:
+        t = aufnahmezeit.video(pfad) if endung in MIT_MVHD else None
+    return None if t is None or t > zeit.wanduhr(time.time()) + 86400 else t
+
+
+def zerlegt(name: str) -> tuple[str, str]:
+    """Stamm und Rest: „IMG_1.CR3.xmp“ gehört zu „IMG_1.CR3“ und hat den Stamm IMG_1."""
+    stamm, e = os.path.splitext(name)
+    if e[1:].lower() in BEGLEITER:
+        s, e2 = os.path.splitext(stamm)
+        if e2[1:].lower() in FOTOS | VIDEOS:
+            stamm = s
+    return stamm, name[len(stamm):]
+
+
+@dataclass
+class Eintrag:
+    pfad: str
+    ordner: str  # relativ zu Incoming
+    name: str
+    groesse: int
+    zeit: float | None = None
+    kaputt: bool = False
+
+    def __post_init__(self):
+        self.stamm, self.rest = zerlegt(self.name)
+        self.endung = os.path.splitext(self.name)[1][1:].lower()
+        self.medium = self.endung in FOTOS or self.endung in VIDEOS
+        nfc = lambda t: unicodedata.normalize("NFC", t)
+        self.gruppe = nfc(self.ordner), nfc(self.stamm.lower())
+        self.ordnung = nfc(self.name)
+
+
+def zielordner(e: Eintrag, gruppe: list[Eintrag]) -> str:
+    """Relativ zu Rohdaten. Dateien ohne eigene Zeit folgen dem Foto oder Video mit demselben Stamm."""
+    gut = [x for x in gruppe if x.medium and not x.kaputt]
+    if e.kaputt or not (e.medium or e.endung in BEGLEITER and gut):
+        return os.path.join(SONSTIGES, *(bereinigt(t) for t in e.ordner.split(os.sep) if t))
+    t = e.zeit
+    if t is None:
+        davor = os.path.splitext(e.name)[0].lower()  # bei IMG_1.CR3.xmp genau IMG_1.CR3
+        mit = sorted((x for x in gut if x.zeit is not None), key=lambda x: (x.name.lower() != davor, x.endung in VIDEOS, x.ordnung))
+        t = mit[0].zeit if mit else None
+    return OHNE_DATUM if t is None else f"{zeit.datum(t):%Y-%m}"
 
 
 def _abdruck(pfad: str) -> tuple:
@@ -77,45 +135,117 @@ def _entferne(quelle: str, abdruck: tuple, kopie: str) -> None:
     os.unlink(beiseite)
 
 
-def _freier_name(teil: str, ordner: str, name: str) -> str:
-    basis, endung = os.path.splitext(name)
-    basis, n = bereinigt(basis), 1
-    while True:
-        fertig = os.path.join(ordner, f"{basis}{'' if n == 1 else f'-{n}'}{endung}")
-        if _umbenennen_ohne_ersetzen(teil, fertig):
-            return fertig
+def _name(e: Eintrag, n: int) -> str:
+    return f"{bereinigt(e.stamm)}{'' if n == 1 else f'-{n}'}{e.rest}"
+
+
+def _nummer(ordner: str, neue: list[Eintrag], doppelte: list[tuple[Eintrag, str]]) -> int:
+    """Eine Nummer für die ganze Gruppe, damit Begleitdateien zu ihrem Foto passen. Liegt ein Mitglied schon dort, gilt möglichst seine."""
+    def frei(n):
+        return not any(os.path.lexists(os.path.join(ordner, _name(e, n))) for e in neue)
+    for e, da in doppelte:
+        basis = bereinigt(e.stamm)
+        if os.path.dirname(da) == ordner and (m := re.fullmatch(re.escape(basis) + r"(?:-([1-9]\d{0,5}))?" + re.escape(e.rest), os.path.basename(da), re.I)):
+            if frei(n := int(m[1] or 1)):
+                return n
+    n = 1
+    while not frei(n):
         n += 1
+    return n
 
 
-def _lege_ab(quelle: str, summe: str, abdruck: tuple, ordner: str) -> str:
+def _benenne(von: str, ordner: str, e: Eintrag, n: int) -> str:
+    while not _umbenennen_ohne_ersetzen(von, fertig := os.path.join(ordner, _name(e, n))):
+        n += 1  # kam gerade erst dazu
+    return fertig
+
+
+def _lege_ab(e: Eintrag, summe: str, abdruck: tuple, ordner: str, n: int, takt) -> str:
     os.makedirs(ordner, exist_ok=True)
-    name = os.path.basename(quelle)
+    quelle = e.pfad
     if os.stat(quelle).st_dev == os.stat(ordner).st_dev:
         if _abdruck(quelle) != abdruck:
             raise UebernahmeFehler("wurde gerade verändert und bleibt liegen")
         try:
-            return _freier_name(quelle, ordner, name)  # gleiches Laufwerk: verschieben, ohne Daten zu bewegen
-        except OSError as e:
-            if e.errno != errno.EXDEV:
+            return _benenne(quelle, ordner, e, n)  # gleiches Laufwerk: verschieben, ohne Daten zu bewegen
+        except OSError as x:
+            if x.errno != errno.EXDEV:
                 raise
     teil = os.path.join(ordner, f".{summe[:16]}-{uuid.uuid4().hex[:8]}.teil")
     try:
         with open(quelle, "rb") as a, open(teil, "wb") as b:
-            shutil.copyfileobj(a, b, 1 << 20)
+            while t := a.read(1 << 20):
+                b.write(t)
+                takt()
             b.flush()
             os.fsync(b.fileno())
-        if pruefsumme(teil) != summe:
+        if pruefsumme(teil, takt) != summe:
             raise UebernahmeFehler("die Kopie in Rohdaten stimmt nicht mit dem Original überein, das Original bleibt liegen")
         try:
             os.utime(teil, ns=(time.time_ns(), abdruck[1]))
         except OSError:
             pass
-        fertig = _freier_name(teil, ordner, name)
+        fertig = _benenne(teil, ordner, e, n)
     finally:
         if os.path.exists(teil):
             os.unlink(teil)
     _entferne(quelle, abdruck, fertig)
     return fertig
+
+
+def _ist_muell(ordner: str, name: str, namen: set[str]) -> bool:
+    """Verwaltungsdateien von macOS und Windows. ._X nur mit AppleDouble-Kennung und wenn X nicht mehr da ist."""
+    if name.lower() in (".ds_store", "thumbs.db", "desktop.ini"):
+        return True
+    if not name.startswith("._") or name[2:] in namen:
+        return False
+    with open(os.path.join(ordner, name), "rb") as f:
+        return f.read(4) == b"\0\5\x16\7"
+
+
+def _raeume_auf(incoming: str, geleert: set[str]) -> int:
+    """Entfernt Systemdateien und leere Unterordner. Liefert, wie viel Unantastbares liegen bleibt."""
+    bleibt, besucht = 0, []
+    for w, ordner, namen in os.walk(incoming):
+        bleibt += sum(o.lower().endswith(MEDIATHEKEN) for o in ordner) + sum(os.path.islink(os.path.join(w, o)) for o in ordner)
+        ordner[:] = [o for o in ordner if betreten(o, namen)]
+        besucht.append(w)
+        for n in namen:
+            p = os.path.join(w, n)
+            try:
+                if os.path.islink(p):
+                    bleibt += 1
+                elif _ist_muell(w, n, set(namen)):
+                    os.unlink(p)
+                elif n.startswith(".") and not (n.startswith("._") and n[2:] in namen):
+                    bleibt += 1
+            except OSError:
+                pass
+    for w in reversed(besucht[1:]):  # Unterordner vor ihrem Elternordner, Incoming selbst nie
+        try:
+            if w in geleert or abs(time.time() - os.stat(w).st_ctime) >= RUHE:
+                os.rmdir(w)  # scheitert, sobald noch etwas darin liegt
+                geleert.add(os.path.dirname(w))
+        except OSError:
+            pass
+    return bleibt
+
+
+def _dateien(wurzel: str, fehler: list[str]):
+    """Alle gewöhnlichen Dateien, ohne Verweise, versteckte Dateien und Verwaltungsordner."""
+    for w, ordner, namen in os.walk(wurzel, onerror=lambda e: fehler.append(f"{e.filename}: {e.strerror}")):
+        ordner[:] = sorted(o for o in ordner if betreten(o, namen))
+        for n in sorted(namen):
+            if n.startswith(".") or n.lower() in ("thumbs.db", "desktop.ini"):
+                continue
+            p = os.path.join(w, n)
+            try:
+                s = os.lstat(p)
+            except OSError as e:
+                fehler.append(f"{p}: {e.strerror}")
+                continue
+            if stat.S_ISREG(s.st_mode):
+                yield p, s
 
 
 def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", melde=None) -> Auftrag:
@@ -133,70 +263,109 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
                 letzte = time.monotonic()
                 a.stand()
 
-        neue, andere, frisch = [], 0, 0
-        for w, ordner, namen in os.walk(incoming, onerror=lambda e: a.fehler.append(f"{e.filename}: {e.strerror}")):
-            ordner[:] = [o for o in ordner if betreten(o, namen)]
-            andere += sum(not n.startswith(".") and not n.lower().endswith(ENDUNGEN) and not os.path.islink(os.path.join(w, n)) for n in namen)
-        for p, g, _ in dateien(incoming, a.fehler):
-            if not os.path.islink(p):
-                try:
-                    jung = abs(time.time() - os.stat(p).st_ctime) < RUHE  # abs, falls die Uhr des NAS vorgeht
-                except OSError:
-                    jung = True
-                if jung:
-                    frisch += 1
-                else:
-                    neue.append((p, g))
+        gruppen: dict[tuple, list[Eintrag]] = {}
+        jung, frisch = set(), 0
+        for p, s in _dateien(incoming, a.fehler):
+            rel = os.path.relpath(p, incoming)
+            e = Eintrag(p, os.path.dirname(rel), os.path.basename(rel), s.st_size)
+            gruppen.setdefault(e.gruppe, []).append(e)
+            if abs(time.time() - s.st_ctime) < RUHE:  # abs, falls die Uhr des NAS vorgeht
+                jung.add(e.gruppe)
             lebenszeichen()
-        gesucht = {g for _, g in neue}
+        for g in jung:
+            frisch += len(gruppen.pop(g))
+        gesucht = {e.groesse for l in gruppen.values() for e in l} - {0}
         vorhanden: dict[int, list[str]] = {}  # Nur Dateien gleicher Größe können Duplikate sein.
-        for p, g, _ in dateien(rohdaten, a.fehler) if neue else []:
-            vorhanden.setdefault(g, []).append(p) if g in gesucht else None
+        for p, s in _dateien(rohdaten, a.fehler) if gesucht else []:
+            if s.st_size in gesucht:
+                vorhanden.setdefault(s.st_size, []).append(p)
             lebenszeichen()
         summen: dict[str, str] = {}
         bekannt = archiv.bekannte_fundorte(ti.schluessel)
-        a.gesamt, duplikate = len(neue), 0
+        a.gesamt = sum(map(len, gruppen.values()))
+        duplikate = sonstige = 0
+        geleert: set[str] = set()
         sammler = Sammler(db, a)
 
-        for p, _ in neue:
-            if a.stopp.is_set():
-                break
-            rel = os.path.relpath(p, ti.wurzel)
-            try:
-                abdruck = _abdruck(p)
-                summe = pruefsumme(p)
-                doppelt = None
-                for q in vorhanden.get(abdruck[0], []):
-                    if q not in summen:
-                        try:
-                            summen[q] = pruefsumme(q)
-                        except OSError:
-                            continue
-                    if summen[q] == summe:
-                        doppelt = q
-                        break
-                if doppelt:
-                    _entferne(p, abdruck, doppelt)
-                    neu = doppelt
-                    duplikate += 1
-                else:
-                    neu = _lege_ab(p, summe, abdruck, os.path.join(rohdaten, monatsordner(p)))
-                    vorhanden.setdefault(abdruck[0], []).append(neu)
-            except (UebernahmeFehler, bild.UnlesbaresBild, OSError) as e:
-                a.schritt(fehler=f"{os.path.relpath(p, incoming)}: {e}")
-                continue
+        def duplikat(groesse: int, summe: str) -> str | None:
+            for q in vorhanden.get(groesse, []) if groesse else []:
+                if q not in summen:
+                    try:
+                        summen[q] = pruefsumme(q, lebenszeichen)
+                    except OSError:
+                        continue
+                if summen[q] == summe:
+                    return q
+            return None
 
-            def vermerke(rel=rel, neu=neu, summe=summe, verschoben=not doppelt):
+        def erledigt(e: Eintrag, neu: str, summe: str, verschoben: bool, fehler: str | None = None):
+            geleert.add(os.path.dirname(e.pfad))
+            rel = unicodedata.normalize("NFC", os.path.relpath(e.pfad, ti.wurzel))
+
+            def vermerke():
                 """Bekannte Fotos behalten Auswahl, Personen und Schlagworte und bekommen nur den neuen Fundort."""
-                if b := bekannt.get(unicodedata.normalize("NFC", rel)):
+                if b := bekannt.get(rel):
                     db.tue("DELETE FROM fundort WHERE datentraeger=? AND pfad=?", (ti.schluessel, b[3]))
                 if id := archiv.foto_id(summe):
                     s = os.stat(neu)
                     archiv.merke_fundort(id, tr, os.path.relpath(neu, tr.wurzel), s.st_size, s.st_mtime)
-                return {"neu": verschoben}
+                return {"neu": verschoben, "fehler": fehler}
             sammler.gib(vermerke)
+
+        for schluessel in sorted(gruppen):
+            if a.stopp.is_set():
+                break
+            gruppe, stand, doppelte = sorted(gruppen[schluessel], key=lambda e: e.ordnung), {}, []
+            for e in gruppe:
+                try:
+                    abdruck = _abdruck(e.pfad)
+                    summe = pruefsumme(e.pfad, lebenszeichen)
+                    if e.medium:
+                        try:
+                            e.zeit = aufgenommen(e.pfad, e.endung)
+                        except bild.UnlesbaresBild:
+                            e.kaputt = True
+                    stand[e.pfad] = abdruck, summe
+                except OSError as x:
+                    a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
+            gruppe = [e for e in gruppe if e.pfad in stand]
+            neue: dict[str, list[Eintrag]] = {}
+            for e in gruppe:
+                abdruck, summe = stand[e.pfad]
+                try:
+                    if da := duplikat(abdruck[0], summe):
+                        _entferne(e.pfad, abdruck, da)
+                        duplikate += 1
+                        doppelte.append((e, da))
+                        erledigt(e, da, summe, False)
+                    else:
+                        neue.setdefault(zielordner(e, gruppe), []).append(e)
+                except (UebernahmeFehler, OSError) as x:
+                    a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
+            for rel, l in neue.items():
+                ordner, n = os.path.join(rohdaten, rel), None
+                for e in l:
+                    abdruck, summe = stand[e.pfad]
+                    try:
+                        # Zwei gleiche Dateien derselben Gruppe: Die erste liegt inzwischen dort.
+                        if da := duplikat(abdruck[0], summe):
+                            _entferne(e.pfad, abdruck, da)
+                            duplikate += 1
+                            erledigt(e, da, summe, False)
+                            continue
+                        n = n or _nummer(ordner, l, doppelte)
+                        neu = _lege_ab(e, summe, abdruck, ordner, n, lebenszeichen)
+                    except (UebernahmeFehler, OSError) as x:
+                        a.schritt(fehler=f"{os.path.relpath(e.pfad, incoming)}: {x}")
+                        continue
+                    vorhanden.setdefault(abdruck[0], []).append(neu)
+                    ist_sonstiges = rel.split(os.sep)[0] == SONSTIGES
+                    sonstige += ist_sonstiges
+                    erledigt(e, neu, summe, True, f"{os.path.relpath(e.pfad, incoming)}: kein lesbares Bild, liegt jetzt in {SONSTIGES}" if e.kaputt else None)
         sammler.leere()
-        a.ergebnis = f"{a.neu} einsortiert" + (f", {duplikate} Duplikate entfernt" if duplikate else "") + (
-            f", {andere} andere Dateien liegen noch in Incoming" if andere else "") + (
-            f", {frisch} gerade erst angekommene warten auf den nächsten Lauf" if frisch else "")
+        bleibt = _raeume_auf(incoming, geleert)
+        a.ergebnis = f"{a.neu} einsortiert" + (f", davon {sonstige} nach {SONSTIGES}" if sonstige else "") + (
+            f", {duplikate} Duplikate entfernt" if duplikate else "") + (
+            f", {frisch} gerade erst angekommene warten auf den nächsten Lauf" if frisch else "") + (
+            f", {bleibt} bleiben in Incoming (Mediatheken, Verweise, versteckte Dateien)" if bleibt else "")
     return a

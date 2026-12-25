@@ -14,6 +14,7 @@ from pathlib import Path
 P = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(P / "linux/tests"))
 from conftest import foto  # noqa: E402
+from test_einsortieren import mov, tiff  # noqa: E402
 
 LAUF = """
 import os, sys, time
@@ -50,7 +51,7 @@ def ausgabe(p):
 
 
 def baum(o):
-    return {str(p.relative_to(o)): hashlib.sha256(p.read_bytes()).hexdigest() for w in ("Incoming", "Rohdaten") for p in (o / w).rglob("*") if p.is_file() and not p.is_symlink()}
+    return {str(p.relative_to(o)): hashlib.sha256(p.read_bytes()).hexdigest() for w in ("Incoming", "Rohdaten") for p in (o / w).rglob("*") if p.is_file() and not p.is_symlink() and not p.name.startswith("._")}
 
 
 def faelle(o):
@@ -83,7 +84,12 @@ def faelle(o):
         z = BytesIO()
         Image.open(BytesIO(foto(18 + len(name)))).save(z, "JPEG", **art)
         (i / f"{name}.jpg").write_bytes(z.getvalue() + (b"Anhang" if name == "neustart" else b""))
-    (i / "film.mov").write_bytes(b"film")
+    juli = 1719835200 + 2082844800
+    for n, d in {"film.mov": mov(juli), "film.THM": b"thm", "alt.avi": b"avi", "uhrlos.mp4": mov(0), "R.CR3": b"xx" + tiff(), "R.jpg": foto(40, None),
+                 "R.CR3.xmp": b"r", "Karte 1/IMG_1.JPG.xmp": b"1", "Karte 1/IMG_1.wav": b"w", "allein.xmp": b"allein", "Käse/Notiz.txt": b"notiz",
+                 "Käse/leer.txt": b"", "ohne.xmp": b"o", "h.heic": bytes(300) + tiff("2022:02:02 02:02:02"), "f.raf": b"FUJIFILMCCD-RAW " + bytes(90) + tiff(o=">"),
+                 "roh.nef": tiff("2021:01:31 23:59:59"), "roh2.arw": b"kaputt", "p.png": b"png", ".DS_Store": b"x", "Käse/Thumbs.db": b"x"}.items():
+        (i / n).write_bytes(d)
     (i / ".versteckt.jpg").write_bytes(foto(14))
     (i / "@eaDir/klein.jpg").write_bytes(foto(15))
     (i / "X.photoslibrary/y.jpg").write_bytes(foto(16))

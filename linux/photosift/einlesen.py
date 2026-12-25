@@ -23,10 +23,10 @@ def betreten(ordner: str, namen: list[str]) -> bool:
                 or ordner == "Vorschauen" and DATEI in namen)  # Vorschaubilder einer Datenbank in diesem Ordner
 
 
-def dateien(ordner: str, fehler: list[str]):
+def dateien(ordner: str, fehler: list[str], ohne: str = ""):
     """(Pfad, Größe, Änderungszeit) aller JPEGs, ohne versteckte Dateien, Mediatheken und Verwaltungsordner von NAS-Geräten."""
     for w, ordnerliste, namen in os.walk(ordner, onerror=lambda e: fehler.append(f"{e.filename}: {e.strerror}")):
-        ordnerliste[:] = sorted(o for o in ordnerliste if betreten(o, namen))
+        ordnerliste[:] = sorted(o for o in ordnerliste if betreten(o, namen) and os.path.join(w, o) != ohne)
         for n in sorted(namen):
             if n.lower().endswith(ENDUNGEN) and not n.startswith("."):
                 p = os.path.join(w, n)
@@ -89,8 +89,8 @@ def _parallel(aufgaben, arbeit, a: Auftrag, faeden: int) -> None:
                     raise
 
 
-def scan(archiv: Archiv, modelle: Modelle, ordner: str, ziel: str = "", faeden=2, melde=None) -> Auftrag:
-    """Liest einen Ordner ein. Liegt er im Zielspeicher, gelten seine Fotos als übernommen."""
+def scan(archiv: Archiv, modelle: Modelle, ordner: str, ziel: str = "", faeden=2, melde=None, ohne="") -> Auftrag:
+    """Liest einen Ordner ein, den Unterordner ohne nicht. Liegt er im Zielspeicher, gelten seine Fotos als übernommen."""
     ordner = os.path.realpath(ordner)
     if not os.path.isdir(ordner):
         raise DatenbankFehler(f"Der Ordner „{ordner}“ ist nicht erreichbar")
@@ -104,7 +104,7 @@ def scan(archiv: Archiv, modelle: Modelle, ordner: str, ziel: str = "", faeden=2
         uebernommen = {z["id"] for z in db.frage("SELECT id FROM foto WHERE status='uebernommen'")}
         summen = {z["sha256"] for z in db.frage("SELECT sha256 FROM foto")}
         offen, gesehen = [], []
-        for p, g, m in dateien(ordner, a.fehler):
+        for p, g, m in dateien(ordner, a.fehler, ohne and os.path.realpath(ohne)):
             rel = os.path.relpath(p, t.wurzel)
             b = bekannt.get(unicodedata.normalize("NFC", rel))
             if b and b[1] == g and abs(b[2] - m) < 2 and (not im_ziel or b[0] in uebernommen):
