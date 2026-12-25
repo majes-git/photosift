@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 P = Path(__file__).resolve().parent.parent
@@ -104,16 +105,17 @@ def nacheinander(o):
     faelle(o / "a")
     shutil.copytree(o / "a", o / "b")
     p, s = python(o / "a", o / "a/db"), swift(o / "b", o / "b/db")
-    print(ausgabe(p), ausgabe(s), sep="\n")
+    text = [ausgabe(p), ausgabe(s)]
     x, y = baum(o / "a"), baum(o / "b")
     for k in sorted(set(x) ^ set(y)):
-        print("  ABWEICHUNG nur", "Python" if k in x else "Swift", k)
-    print("Gleicher Endzustand:", x == y, len(x), "Dateien")
+        text.append(f"  ABWEICHUNG nur {'Python' if k in x else 'Swift'} {k}")
+    text.append(f"Gleicher Endzustand: {x == y}, {len(x)} Dateien")
     # Ein zweiter Lauf des jeweils anderen Programms darf nichts mehr ändern.
-    print(ausgabe(swift(o / "a", o / "a/db")), ausgabe(python(o / "b", o / "b/db")), sep="\n")
+    p, s = swift(o / "a", o / "a/db"), python(o / "b", o / "b/db")
+    text += [ausgabe(p), ausgabe(s)]
     ruhig = baum(o / "a") == x and baum(o / "b") == y
-    print("Zweiter Lauf ändert nichts:", ruhig)
-    return x == y and ruhig
+    text.append(f"Zweiter Lauf ändert nichts: {ruhig}")
+    return x == y and ruhig, text
 
 
 def gleichzeitig(o, n, getrennt):
@@ -129,24 +131,27 @@ def gleichzeitig(o, n, getrennt):
         time.sleep(.01)
     (o / "los").touch()
     t = [ausgabe(p) for p in l]
-    print(*(x.split("\n")[0] for x in t), sep="\n")
+    text = [x.split("\n")[0] for x in t]
     nach = baum(o)
-    print("Alle Inhalte noch da:", vorher == set(nach.values()), f"({len(vorher)} verschiedene, {len(nach)} Dateien, davon {sum(k.startswith('Incoming') for k in nach)} in Incoming)")
+    text.append(f"Alle Inhalte noch da: {vorher == set(nach.values())} ({len(vorher)} verschiedene, {len(nach)} Dateien, davon {sum(k.startswith('Incoming') for k in nach)} in Incoming)")
     gut = vorher == set(nach.values())
-    return gut if getrennt else gut and sum("PYTHON abgelehnt" in x or "SWIFT abgelehnt" in x for x in t) == 1
+    return (gut if getrennt else gut and sum("PYTHON abgelehnt" in x or "SWIFT abgelehnt" in x for x in t) == 1), text
 
 
 if __name__ == "__main__":
     o = Path(tempfile.mkdtemp(prefix="photosift-gegenprobe-", dir=sys.argv[1] if len(sys.argv) > 1 else None)).resolve()
     n = 40 if len(sys.argv) > 1 else 400
     try:
+        (o / "n").mkdir()
+        teile = {"Nacheinander": lambda: nacheinander(o / "n"), "Gleichzeitig, gemeinsame Datenbank": lambda: gleichzeitig(o / "g", n, False),
+                 "Gleichzeitig ohne Absprache": lambda: gleichzeitig(o / "u", n, True)}
+        with ThreadPoolExecutor() as ex:  # jeder Teil hat eigene Ordner
+            laeufe = {t: ex.submit(f) for t, f in teile.items()}
         e = []
-        for titel, f in (("Nacheinander", lambda: nacheinander(o / "n")), ("Gleichzeitig, gemeinsame Datenbank", lambda: gleichzeitig(o / "g", n, False)),
-                         ("Gleichzeitig ohne Absprache", lambda: gleichzeitig(o / "u", n, True))):
-            print("==", titel)
-            if titel == "Nacheinander":
-                (o / "n").mkdir()
-            e.append(f())
+        for t, f in laeufe.items():
+            gut, text = f.result()
+            print("==", t, *text, sep="\n")
+            e.append(gut)
         print("ERGEBNIS", "bestanden" if all(e) else f"nicht bestanden {e}")
     finally:
         shutil.rmtree(o)
