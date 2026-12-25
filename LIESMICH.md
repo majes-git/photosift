@@ -68,3 +68,7 @@ photosift web --host 0.0.0.0     # Weboberfläche auf Port 8420
 - Nach einem Wechsel des Verfahrens bietet die Ansicht „Personen“ an, die Gesichter neu zu berechnen. Dafür müssen die Originale erreichbar sein.
 - Falsche Gesichter vor dem Benennen anklicken. Bei benannten Personen: auf den Namen klicken und die Zuordnung lösen.
 - Zwei Gruppen mit demselben Namen gehören zur selben Person.
+
+## Lizenz
+
+MIT, siehe `LICENSE`. Die Erkennungsmodelle sind nicht enthalten, sie werden beim Einrichten geladen und stehen unter ihren eigenen Lizenzen (AuraFace: Apache 2.0, siehe `Modelle/LICENSE-AuraFace.md`).
