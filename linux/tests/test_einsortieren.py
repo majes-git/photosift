@@ -11,7 +11,8 @@ from photosift.modelle import Modelle
 
 
 @pytest.fixture
-def o(tmp_path, archiv):
+def o(tmp_path, archiv, monkeypatch):
+    monkeypatch.setattr(einsortieren, "RUHE", 0)
     for n in ("ssd/Incoming/Karte", "ssd/Rohdaten"):
         (tmp_path / n).mkdir(parents=True)
     return tmp_path / "ssd/Incoming", tmp_path / "ssd/Rohdaten"
@@ -103,3 +104,22 @@ def test_ordner_und_nur_ein_lauf(archiv, o, tmp_path):
             einsortieren.einsortieren(archiv, str(i), str(r))
         assert baum(i) == ["a.jpg"]
     assert einsortieren.einsortieren(archiv, str(i), str(r)).neu == 1
+
+
+def test_was_liegen_bleibt(archiv, o, monkeypatch):
+    i, r = o
+    ganz = foto(1)
+    (i / "abgebrochen.jpg").write_bytes(ganz[:len(ganz) // 2])
+    (i / "zukunft.jpg").write_bytes(foto(2, "2099:01:01 12:00:00"))
+    (i / ".versteckt.jpg").write_bytes(ganz)
+    (i / "@eaDir").mkdir()
+    (i / "@eaDir/klein.jpg").write_bytes(ganz)
+    (r / "echt.jpg").write_bytes(ganz)
+    (i / "link.jpg").symlink_to(r / "echt.jpg")
+    x = einsortieren.einsortieren(archiv, str(i), str(r))
+    assert baum(i) == [".versteckt.jpg", "@eaDir/klein.jpg", "abgebrochen.jpg", "link.jpg"]
+    assert baum(r) == ["echt.jpg", "ohne-datum/zukunft.jpg"] and len(x.fehler) == 1
+    monkeypatch.setattr(einsortieren, "RUHE", 10)
+    (i / "neu.jpg").write_bytes(foto(5))
+    y = einsortieren.einsortieren(archiv, str(i), str(r))
+    assert (i / "neu.jpg").exists() and "gerade erst" in y.ergebnis

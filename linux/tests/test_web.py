@@ -66,7 +66,8 @@ def test_fremde_seiten_und_passwort(web):
     assert web.post("/anmelden", data={"passwort": "geheim"}).status_code == 302 and web.get("/api/stand").status_code == 200
 
 
-def test_einsortieren(web, tmp_path):
+def test_einsortieren(web, tmp_path, monkeypatch):
+    monkeypatch.setattr("photosift.einsortieren.RUHE", 0)
     assert web.post("/api/aufgabe", json={"art": "einsortieren"}).status_code == 503
     for n in ("Incoming", "Rohdaten"):
         (tmp_path / "ssd" / n).mkdir()
