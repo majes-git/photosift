@@ -210,6 +210,7 @@ public struct Einsortierer: Sendable {
     }
 
     private struct Angehalten: Error {}
+    private struct Gruppenfehler: Error {}
 
     private struct Eintrag {
         let url: URL, kennung: Kennung, endung: String
@@ -297,7 +298,7 @@ public struct Einsortierer: Sendable {
                 for g in reihenfolge.sorted() {
                     try takt()
                     let mitglieder = gruppen[g]!.sorted { $0.name < $1.name }
-                    try autoreleasepool { try gruppe(mitglieder) }
+                    do { try autoreleasepool { try gruppe(mitglieder) } } catch is Gruppenfehler {} // steht schon in der Fehlerliste
                     e.verarbeitet += mitglieder.count
                     if letzte.timeIntervalSinceNow < -0.1 { fortschritt(e); letzte = Date() }
                 }
@@ -357,19 +358,20 @@ public struct Einsortierer: Sendable {
 
         // MARK: Eine Gruppe ablegen
 
-        private func gruppe(_ alle: [Eintrag]) throws {
+        /// Scheitert eine Datei, wartet der Rest der Gruppe mit ihr in Incoming, damit Foto und Begleitdateien zusammenbleiben.
+        private func gruppe(_ gelistet: [Eintrag]) throws {
             let jetzt = Date().timeIntervalSince1970
-            if alle.contains(where: { abs(jetzt - $0.kennung.ctime) < s.ruhezeit }) { e.zuFrisch += alle.count; return }
+            if gelistet.contains(where: { abs(jetzt - $0.kennung.ctime) < s.ruhezeit }) { e.zuFrisch += gelistet.count; return }
+            let alle = try gelistet.map { x in try versuche(x) { try geoeffnet(x) } }
 
             var medien: [(x: Eintrag, zeit: Date?)] = [], begleitend: [Eintrag] = [], uebrig: [Eintrag] = []
             for x in alle {
-                do {
-                    guard Kennung(x.url) == x.kennung else { throw EinsortierFehler.veraendert }
+                try versuche(x) {
                     if x.istBegleiter { begleitend.append(x) } else if !x.istMedium { uebrig.append(x) } else if try lesbar(x) { medien.append((x, gueltig(try zeit(x)))) } else {
                         uebrig.append(x)
                         unlesbar.insert(x.url)
                     }
-                } catch { try pruefe(error); merke(x, error) }
+                }
             }
             if medien.isEmpty { uebrig += begleitend; begleitend = [] }
 
@@ -378,14 +380,17 @@ public struct Einsortierer: Sendable {
             let gruppenzeit = (mitZeit.first { Einsortierer.bilder.contains($0.x.endung) } ?? mitZeit.first)?.zeit
             var ziele: [String: [Eintrag]] = [:], nummern: [String: Int] = [:]
             func ordner(_ z: Date?) -> String { z.map { Zeit.format("yyyy-MM", $0) } ?? Einsortierer.ohneDatum }
+            // Erst alles lesen, dann erst etwas bewegen.
+            var doppelt: [URL: URL] = [:]
+            for x in medien.map(\.x) + uebrig { try versuche(x) { doppelt[x.url] = try duplikat(x) } }
             for (x, z) in medien {
                 let o = ordner(z ?? gruppenzeit)
-                do {
-                    if let da = try duplikat(x) {
+                try versuche(x) {
+                    if let da = doppelt[x.url] {
                         try entferne(x, da)
                         if schluessel(da.deletingLastPathComponent().lastPathComponent) == o, let n = nummer(da, x) { nummern[o] = nummern[o] ?? n }
                     } else { ziele[o, default: []].append(x) }
-                } catch { try pruefe(error); merke(x, error) }
+                }
             }
             for x in begleitend {
                 let genau = (x.name as NSString).deletingPathExtension // IMG_1.CR3.xmp gehört zu IMG_1.CR3
@@ -399,8 +404,12 @@ public struct Einsortierer: Sendable {
             let unter = relativ(erste.url.deletingLastPathComponent(), zu: incoming)
             let teile = unter.hasPrefix("/") ? [] : unter.split(separator: "/").map { Ablageschema.bereinigt(String($0)) } // direkt in Incoming
             uebrig = try uebrig.sorted { $0.name < $1.name }.filter { x in
-                do { if let da = try duplikat(x) { try entferne(x, da); return false } } catch { try pruefe(error); merke(x, error); return false }
-                return true
+                // Noch einmal suchen: Zwei übrige Dateien derselben Gruppe können gleich sein.
+                try versuche(x) {
+                    guard let da = try duplikat(x) else { return true }
+                    try entferne(x, da)
+                    return false
+                }
             }
             try lege(uebrig, teile.reduce(rohdaten.appendingPathComponent(Einsortierer.sonstiges, isDirectory: true)) { $0.appendingPathComponent($1, isDirectory: true) }, sonstiges: true)
         }
@@ -437,6 +446,19 @@ public struct Einsortierer: Sendable {
         private func merke(_ x: Eintrag, _ f: Error) { e.fehler.append("\(anzeige(x)): \(f.localizedDescription)") }
         /// Anhalten und Datenbankfehler beenden den Lauf, alles andere betrifft nur diese Datei.
         private func pruefe(_ f: Error) throws { if f is Angehalten || f is DatenbankFehler { throw f } }
+
+        private func versuche<T>(_ x: Eintrag, _ f: () throws -> T) throws -> T {
+            do { return try f() } catch { try pruefe(error); merke(x, error); throw Gruppenfehler() }
+        }
+
+        /// macOS berichtigt die Änderungszeit frisch aufs NAS geschriebener Dateien erst beim Öffnen. Die Kennung gilt deshalb erst ab hier.
+        private func geoeffnet(_ x: Eintrag) throws -> Eintrag {
+            let h = try FileHandle(forReadingFrom: x.url)
+            defer { try? h.close() }
+            _ = try h.read(upToCount: 1)
+            guard let k = Kennung(x.url), k.groesse == x.kennung.groesse else { throw EinsortierFehler.veraendert }
+            return Eintrag(x.url, k)
+        }
 
         private var summen: (URL, String)?
         private func summe(_ x: Eintrag) throws -> String {
@@ -505,30 +527,30 @@ public struct Einsortierer: Sendable {
             let vergleich = zuerst ?? (alle.contains(where: \.istMedium) ? nil : 1)
             let offen = try alle.filter { x in
                 guard let n = vergleich, x.istBegleiter, x.kennung.groesse > 0 else { return true }
-                do {
+                return try versuche(x) {
                     guard try gleich(x, ort(x, n)) else { return true }
                     try entferne(x, ort(x, n))
-                } catch { try pruefe(error); merke(x, error) }
-                return false
+                    return false
+                }
             }
             guard !offen.isEmpty else { return }
-            do {
+            try versuche(offen[0]) {
                 try lege(ordner)
                 if namen[ordner.path] == nil { namen[ordner.path] = Set(try FileManager.default.contentsOfDirectory(atPath: ordner.path).map(schluessel)) }
-            } catch { offen.forEach { merke($0, error) }; return }
+            }
             func frei(_ n: Int) -> Bool { offen.allSatisfy { !namen[ordner.path]!.contains(schluessel(ort($0, n).lastPathComponent)) } }
             var n = zuerst ?? 1
             if !frei(n) { n = 1; while !frei(n) { n += 1 } }
-            for x in offen {
-                do {
+            for x in offen { // Medien stehen vor ihren Begleitdateien.
+                try versuche(x) {
                     try verschiebe(x, ort(x, n))
                     namen[ordner.path]!.insert(schluessel(ort(x, n).lastPathComponent))
                     e.einsortiert += 1
                     if ohneDatum { e.ohneDatum += 1 }
                     if sonstiges { e.sonstiges += 1 }
                     if unlesbar.contains(x.url) { e.fehler.append("\(anzeige(x)): kein lesbares Bild, liegt jetzt in sonstiges") }
-                    try vermerke(x, ort(x, n))
-                } catch { try pruefe(error); merke(x, error) }
+                    do { try vermerke(x, ort(x, n)) } catch { try pruefe(error); merke(x, error) } // Umgezogen ist sie trotzdem.
+                }
             }
         }
 
