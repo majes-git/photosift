@@ -23,12 +23,13 @@
   };
   document.querySelectorAll("[data-art]").forEach(b => b.onclick = () => starte({art: b.dataset.art}));
 
+  let gezeigt = "";
   const offeneDetails = new Set();
-  beiStand.push(s => {
+  beiStand.push((s, geaendert) => {
     $("zahlen").replaceChildren(...namen.map(([k, n]) => el("div", {}, el("strong", {}, zahl(s.anzahlen[k])), n)));
-    if (s.fehler) melde(s.fehler);
+    if (s.fehler && s.fehler !== gezeigt) melde(gezeigt = s.fehler);
     const jetzt = s.auftraege.some(a => a.laeuft);
-    if (laeuft && !jetzt) versuche(ladeInfo)();
+    if (laeuft && !jetzt || geaendert && !jetzt) versuche(ladeInfo)();
     laeuft = jetzt;
     sperre();
     $("auftraege").replaceChildren(...(s.auftraege.length ? s.auftraege.map(a => {

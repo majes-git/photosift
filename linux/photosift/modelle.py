@@ -9,9 +9,6 @@ from importlib import resources
 import numpy as np
 from PIL import Image
 
-AURA = "https://huggingface.co/fal/AuraFace-v1/resolve/{rev}/"
-CLIP = "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/{rev}/onnx/"
-
 
 class ModellFehler(Exception):
     pass

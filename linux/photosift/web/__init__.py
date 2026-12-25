@@ -244,7 +244,7 @@ def erstelle(k: Konfig, starte_befehl=None, offen=False) -> Flask:
                 if s not in ("neu", "ausgewaehlt", "ignoriert"):
                     abort(400)
                 archiv.setze_status(ids(d, s), s)
-        return jsonify(anzahlen=archiv.anzahlen())
+        return jsonify(anzahlen=archiv.anzahlen(), marke=archiv.db.marke())
 
     def _tag(s: str) -> float:
         return zeit.aus_exif(f"{s} 00:00:00") or abort(400)

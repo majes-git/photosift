@@ -1,4 +1,4 @@
-:root{--bs-font-sans-serif:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;--akzent:#0c7489;--akzent-text:#fff;--wahl:#0c8fa8;--grund:#fff;--leiste:#f3f5f5;--linie:#d9dfdf;--matt:#59666a;--bs-primary-rgb:12,116,137;--bs-link-color-rgb:12,116,137}
+:root{--bs-font-sans-serif:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;--akzent:#0c7489;--akzent-text:#fff;--wahl:#0c8fa8;--grund:#fff;--leiste:#f3f5f5;--linie:#d9dfdf;--matt:#59666a;--bs-link-color:#0c7489;--bs-primary-rgb:12,116,137;--bs-link-color-rgb:12,116,137}
 [data-bs-theme=dark]{--akzent:#2aa3b8;--akzent-text:#04191d;--wahl:#41c4da;--grund:#141718;--leiste:#1d2122;--linie:#343b3d;--matt:#9aa8ac;--bs-body-bg:#141718;--bs-link-color-rgb:92,200,218}
 .btn-primary{--bs-btn-bg:var(--akzent);--bs-btn-border-color:var(--akzent);--bs-btn-color:var(--akzent-text);--bs-btn-hover-bg:color-mix(in srgb,var(--akzent) 88%,#000);--bs-btn-hover-color:var(--akzent-text);--bs-btn-hover-border-color:transparent;--bs-btn-active-bg:var(--akzent);--bs-btn-disabled-bg:var(--akzent);--bs-btn-disabled-border-color:var(--akzent);--bs-btn-disabled-color:var(--akzent-text)}
 html,body{height:100%}
@@ -31,7 +31,7 @@ main{flex:1;min-height:0;display:flex}
 .raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--kachel,180px),46%),1fr));gap:12px}
 .serie{background:var(--leiste);border-radius:12px;padding:12px;margin-bottom:14px}
 .serie .schon{display:flex;align-items:center;gap:.7rem;margin-bottom:.7rem;font-size:.85rem;color:var(--matt)}.serie .schon img{width:64px;height:48px;object-fit:cover;border-radius:5px}
-.roll>h2{margin:.25rem 0 .7rem}.serie+h2{margin-top:1.4rem}
+.roll>h2{margin-block:.25rem .7rem}.serie+h2{margin-top:1.4rem}
 .kachel{min-width:0;content-visibility:auto;contain-intrinsic-size:auto 180px}
 .bild{position:relative;display:block;width:100%;aspect-ratio:4/3;padding:0;border:0;border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--linie) 60%,transparent);user-select:none}
 .bild img{width:100%;height:100%;object-fit:contain;display:block}
@@ -41,6 +41,7 @@ main{flex:1;min-height:0;display:flex}
 [aria-pressed=true]>.haken{background:var(--wahl) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.4l3 3 6-6.6' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain}
 .zeile{display:flex;align-items:flex-start;gap:.4rem;font-size:.78rem;padding-top:.3rem;line-height:1.35}.zeile div{min-width:0;flex:1}.zeile div>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stern{color:#a85b00;font-weight:600}[data-bs-theme=dark] .stern{color:#ffb454}
+.form-range::-webkit-slider-thumb{background:var(--akzent)}.form-range::-moz-range-thumb{background:var(--akzent)}.form-check-input:checked{background-color:var(--akzent);border-color:var(--akzent)}.btn-link{--bs-btn-color:var(--akzent);--bs-btn-hover-color:var(--akzent)}
 .zeile button{border:0;background:none;color:var(--matt);padding:2px 6px;border-radius:6px;font-size:.78rem}.zeile button:hover{background:var(--linie);color:inherit}
 .leer{margin:auto;padding:3rem 1rem;text-align:center;color:var(--matt)}.leer h1,.leer h2{color:var(--bs-body-color);margin-bottom:.5rem}
 .modal-fullscreen .modal-content{background:#0b0d0d;color:#eee}
@@ -69,3 +70,4 @@ main{flex:1;min-height:0;display:flex}
 @media(max-width:900px){.angaben{display:none}.tasten{display:none}}
 @media(max-width:720px){.leiste{gap:.4rem;padding:0 .5rem}.marke{font-size:0;gap:0}.leiste nav{flex:1;justify-content:space-around}.leiste nav a{padding:0 .5rem;flex-direction:column;gap:0;justify-content:center;font-size:.72rem}.leiste nav b{display:none}.lauf{display:none}main.sichten{flex-direction:column}.bloecke{width:auto;display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--linie)}.bloecke button{width:auto;flex:none;white-space:nowrap}.knoepfe{margin:0}.knoepfe .btn{padding:.3rem .6rem;font-size:.85rem}.zahlen{grid-template-columns:1fr 1fr;gap:1rem}.abschnitt{flex-wrap:wrap;gap:.6rem}.abschnitt>div{flex-basis:100%}.regler{width:120px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.zeile button{font-size:1rem;line-height:1}

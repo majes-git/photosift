@@ -32,7 +32,7 @@
     }
     zaehle();
     if (!vorher.size) return;
-    try { await api("status", daten); }
+    try { letzteMarke = (await api("status", daten)).marke; }
     catch (e) { vorher.forEach((s, f) => { f.status = s; zeichne(f); }); zaehle(); melde(e.message); }
   }
   const umschalten = f => setze({[f.status === "ausgewaehlt" ? "neu" : "ausgewaehlt"]: [f]});
@@ -57,6 +57,7 @@
   const gross = f => Gross.zeige(alle, alle.indexOf(f), umschalten);
 
   async function oeffne(id) {
+    const oben = block?.id === id ? $("inhalt").scrollTop : 0;
     block = await api(`bloecke/${id}`);
     history.replaceState(null, "", `#${id}`);
     alle = []; kacheln.clear(); anker = null;
@@ -75,7 +76,7 @@
       teile.push(el("h2", {}, "Einzelne Bilder"), el("div", {class: "raster"}, ...l.map(f => kachelFuer(f, false))));
     }
     $("inhalt").replaceChildren(...teile);
-    $("inhalt").scrollTop = 0;
+    $("inhalt").scrollTop = oben;
     $("titel").textContent = liste.find(b => b.id === id)?.titel ?? "";
     $("werkzeug").hidden = false;
     zaehle();
@@ -155,16 +156,15 @@
     setTimeout(holeStand, 1200);
   });
 
-  // Nach einer fertigen Aufgabe neu laden, aber nicht mitten in der Auswahl eines anderen Programms springen.
-  let lief = new Set();
-  beiStand.push(s => {
-    const jetzt = new Set(s.auftraege.filter(a => a.laeuft).map(a => a.id));
-    if (s.fehler) melde(s.fehler);
-    for (const a of s.auftraege) if (lief.has(a.id) && !a.laeuft) {
-      if (a.fehlerzahl) melde(`${a.titel}: ${a.neu} von ${a.gesamt} fertig. ${a.fehler[0] ?? ""}`);
-      versuche(lade)();
-    }
-    lief = jetzt;
+  // Neu laden, wenn eine Aufgabe fertig wurde oder ein anderes Programm (etwa die Mac-App) etwas geändert hat.
+  // Während eines Einlesens ändert sich die Datenbank ständig, dann bleibt die Ansicht stehen.
+  let fertige = null, gezeigt = "";
+  beiStand.push((s, geaendert) => {
+    if (s.fehler && s.fehler !== gezeigt) melde(gezeigt = s.fehler);
+    const beendet = s.auftraege.filter(a => a.beendet), neue = fertige ? beendet.filter(a => !fertige.has(a.id)) : [];
+    fertige = new Set(beendet.map(a => a.id));
+    for (const a of neue) if (a.fehlerzahl) melde(`${a.titel}: ${zahl(a.neu)} von ${zahl(a.gesamt)} fertig. ${a.fehler[0] ?? ""}`);
+    if (neue.length || (geaendert && !s.auftraege.some(a => a.laeuft))) versuche(lade)();
   });
   versuche(lade)();
 }
