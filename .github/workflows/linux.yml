@@ -6,6 +6,9 @@ on:
     paths: ["linux/**", ".github/workflows/linux.yml"]
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "${{ matrix.python }}"}
       - run: pip install -q "./linux[test]"
-      - run: cd linux && python -m pytest -q
+      - run: cd linux && python -m pytest -q 2>&1 | tee "$RUNNER_TEMP/ausgabe.txt"
       - name: photosift.pyz ohne installierte Pakete
         run: |
           pip uninstall -qy photosift numpy pillow onnxruntime flask waitress bootstrap-flask
@@ -31,6 +34,10 @@ jobs:
           test -f rohdaten/sonstiges/notiz.txt
           "$P" web --port 8420 & sleep 6
           curl -sf http://127.0.0.1:8420/einlesen | grep -q Incoming
+      - name: Fehler auch ohne Anmeldung lesbar machen
+        if: failure()
+        run: |
+          test -f "$RUNNER_TEMP/ausgabe.txt" && echo "::error::$(tail -c 3500 "$RUNNER_TEMP/ausgabe.txt" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
   ohne-avx:
     runs-on: ubuntu-latest
     steps:
@@ -45,6 +52,11 @@ jobs:
         run: |
           D=~/.local/share/photosift/programm
           export PYTHONPATH="$(echo $D/photosift-*):$(echo $D/cp313-*)"
+          exec > >(tee "$RUNNER_TEMP/ausgabe.txt") 2>&1
           python -m photosift modelle messen
           qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" -m photosift modelle messen | tee ohne-avx.txt
           grep -q "AVX2: nein" ohne-avx.txt
+      - name: Fehler auch ohne Anmeldung lesbar machen
+        if: failure()
+        run: |
+          test -f "$RUNNER_TEMP/ausgabe.txt" && echo "::error::$(tail -c 3500 "$RUNNER_TEMP/ausgabe.txt" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
