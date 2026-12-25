@@ -21,6 +21,8 @@ def oeffne(k: Konfig, anlegen=False) -> Archiv:
 def _modelle(k: Konfig, **was):
     from .modelle import Modelle
 
+    os.nice(10)  # andere Dienste auf dem Rechner gehen vor
+
     return Modelle.lade(k.modelle, faeden=max(1, (os.cpu_count() or 2) // k.faeden), **was)
 
 
@@ -161,6 +163,9 @@ def modelle(k, a):
 
     if a.aktion == "laden":
         m.lade(k.modelle, print)
+    if a.aktion == "messen":
+        m.messe(k.modelle, max(1, (os.cpu_count() or 2) // k.faeden))
+        return 0
     f = m.fehlende(k.modelle)
     print("Alle Modelle sind da: " + k.modelle if not f else "Es fehlen: " + ", ".join(f))
     return bool(f)
@@ -197,7 +202,7 @@ def main(argv=None) -> int:
     x.add_argument("--passwort", action="store_true", help="Passwort der Weboberfläche setzen")
     x.add_argument("--neu", action="store_true", help="leere Datenbank anlegen")
     x = neu("modelle", modelle, "Erkennungsmodelle anzeigen oder laden")
-    x.add_argument("aktion", nargs="?", choices=["laden"])
+    x.add_argument("aktion", nargs="?", choices=["laden", "messen"], help="messen: Tempo und Speicherbedarf auf diesem Rechner")
     x = neu("datentraeger", datentraeger, "zeigen oder festlegen, wo Datenträger hier eingebunden sind")
     x.add_argument("name", nargs="?")
     x.add_argument("ordner", nargs="?")

@@ -88,13 +88,14 @@ Die Datenbank ist ein Ordner mit `Fotoverwaltung.sqlite` und `Vorschauen`. Damit
 
 ## Linux: Kommandozeile und Weboberfläche
 
-Braucht Python 3.11 oder neuer. Alle Befehle im Ordner `photosift` ausführen, der beim Klonen entsteht (siehe [Installation](#installation-auf-dem-mac)).
+Es genügt eine Datei, [`photosift.pyz`](linux/photosift.pyz). Sie braucht Python 3.11 bis 3.14 auf Linux mit Intel- oder AMD-Prozessor (64-bit, auch ohne AVX), etwa Debian 12.
 
 ```bash
-python3 -m venv ~/photosift-umgebung && ~/photosift-umgebung/bin/pip install ./linux
-export PATH=~/photosift-umgebung/bin:$PATH
+curl -fLo photosift.pyz https://github.com/majes-git/photosift/raw/main/linux/photosift.pyz
+chmod +x photosift.pyz && sudo mv photosift.pyz /usr/local/bin/photosift
+photosift modelle laden          # Erkennungsmodelle, einmalig rund 370 MB von Hugging Face
+photosift modelle messen         # Tempo und Speicherbedarf auf diesem Rechner
 photosift einrichten --datenbank /mnt/daten/Photosift-Datenbank --ziel /mnt/daten/Fotos --passwort --neu
-photosift modelle laden          # Erkennungsmodelle, einmalig rund 430 MB von Hugging Face
 photosift datentraeger           # zeigt, welche bekannten Datenträger hier gefunden werden
 photosift einrichten --incoming /mnt/hdd/Incoming --rohdaten /mnt/hdd/Rohdaten
 photosift einsortieren           # Incoming nach Rohdaten/JJJJ-MM, Duplikate entfernen, einlesen
@@ -103,13 +104,17 @@ photosift gesichter              # fehlende Gesichter nachholen
 photosift web --host 0.0.0.0     # Weboberfläche auf Port 8420
 ```
 
+Beim ersten Start lädt die Datei NumPy, Pillow und ONNX Runtime von PyPI (rund 55 MB) nach `~/.local/share/photosift`. Auf anderen Systemen: `python3 -m venv umgebung && umgebung/bin/pip install ./linux`.
+
 `--neu` legt eine leere Datenbank an. Wer die Datenbank vom Mac mitbenutzt, lässt es weg. `photosift --help` und `photosift <Befehl> --help` zeigen alle Möglichkeiten.
 
 - `einsortieren` ist die einzige Aufgabe, die Originale löscht, und nur in Incoming: erst wenn die Datei in Rohdaten gelesen wurde und dieselbe Prüfsumme hat. Die Regeln sind dieselben wie in der Mac-App. Beschädigte Bilder landen in `Rohdaten/sonstiges` und werden gemeldet. Danach liest der Befehl die JPEGs aus Rohdaten ein.
 - Bindet Linux ein Laufwerk unter anderem Namen ein als der Mac, ordnet `photosift datentraeger <Name> <Ordner>` es zu.
+- Die Erkennung läuft mit niedriger Priorität und startet nicht, wenn weniger als 1,2 GB Arbeitsspeicher frei sind. `scan --ohne-gesichter` liest schneller ein, `gesichter` holt den Rest später nach.
 - Aufgaben lassen sich mit Strg-C, in der Weboberfläche oder in der Mac-App anhalten und machen beim nächsten Start weiter.
 - Ohne Passwort ist die Weboberfläche nur auf dem eigenen Rechner erreichbar. Sie überträgt unverschlüsselt und gehört deshalb nur ins Heimnetz.
 - Apples Bildabdruck gibt es auf Linux nicht. Die Mac-App ergänzt ihn beim nächsten Öffnen aus den Vorschaubildern, umgekehrt holt `photosift merkmale` auf Linux den dortigen nach.
+- `python linux/werkzeug/pyz_bauen.py` baut `photosift.pyz` nach jeder Änderung am Linux-Teil neu, ein Test achtet darauf.
 - Tests: `pip install "./linux[test]"`, dann `cd linux && pytest`
 
 ## Grundsätze

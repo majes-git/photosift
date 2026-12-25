@@ -45,10 +45,13 @@ def swift(o, db, start=""):
     return subprocess.Popen([str(P / "test.sh"), "--skip-build", "--filter", "gemeinsamEinsortieren"], env=u, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
-def warte():
-    """Ein NAS ändert die Zeitangaben frisch geschriebener Dateien noch bis zu 20 Sekunden lang. Im echten Betrieb gilt die Ruhezeit."""
+def warte(o):
+    """Der Mac merkt sich Zeitangaben frisch auf ein NAS geschriebener Dateien und berichtigt sie erst beim ersten Lesen.
+    Eine Seite könnte sie deshalb für gerade verändert halten und zu Recht liegen lassen. Verglichen werden soll der Normalfall."""
     if len(sys.argv) > 1:
-        time.sleep(25)
+        for p in o.rglob("*"):
+            if p.is_file():
+                p.read_bytes()
 
 
 def ausgabe(p):
@@ -110,7 +113,7 @@ def nacheinander(o):
     (o / "a").mkdir()
     faelle(o / "a")
     shutil.copytree(o / "a", o / "b")
-    warte()
+    warte(o)
     p, s = python(o / "a", o / "a/db"), swift(o / "b", o / "b/db")
     text = [ausgabe(p), ausgabe(s)]
     x, y = baum(o / "a"), baum(o / "b")
@@ -132,7 +135,7 @@ def gleichzeitig(o, n, getrennt):
     for i in range(n):
         (o / f"Incoming/{i}.jpg").write_bytes(foto(i % (n * 3 // 4), groesse=(200, 150)))
     vorher = set(baum(o).values())
-    warte()
+    warte(o)
     l = [python(o, o / "db", "1"), swift(o, o / ("db2" if getrennt else "db"), "1")]
     ende = time.monotonic() + 60
     while not all((o / f"bereit-{x}").exists() for x in ("python", "swift")) and time.monotonic() < ende:

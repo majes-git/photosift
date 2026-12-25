@@ -10,6 +10,9 @@ import numpy as np
 from PIL import Image
 
 
+BEDARF = 1.2  # GB mit Reserve; gemessen sind 0,8 für die Modelle, dazu kommt ein geöffnetes Foto
+
+
 class ModellFehler(Exception):
     pass
 
@@ -39,12 +42,23 @@ def lade(ordner: str, melde=lambda s: None) -> None:
         os.replace(teil, os.path.join(ordner, n))
 
 
+def freier_speicher() -> float | None:
+    """Verfügbarer Arbeitsspeicher in GB, nur unter Linux bekannt."""
+    try:
+        with open("/proc/meminfo") as f:
+            return next(int(z.split()[1]) for z in f if z.startswith("MemAvailable:")) / 1e6
+    except (OSError, StopIteration):
+        return None
+
+
 def _sitzung(pfad: str, faeden: int):
     import onnxruntime as ort
 
     o = ort.SessionOptions()
     o.intra_op_num_threads = faeden
     o.log_severity_level = 3
+    # Sonst hält die Bibliothek ihren größten Bedarf dauerhaft fest, rund 300 MB mehr.
+    o.enable_cpu_mem_arena = o.enable_mem_pattern = False
     return ort.InferenceSession(pfad, o, providers=["CPUExecutionProvider"])
 
 
@@ -197,4 +211,28 @@ class Modelle:
         f = fehlende(ordner)
         if f:
             raise ModellFehler("Es fehlen Modelle: " + ", ".join(f) + ". Bitte einmal `photosift modelle laden` ausführen.")
+        if (frei := freier_speicher()) is not None and frei < BEDARF:
+            raise ModellFehler(f"Nur {frei:.1f} GB Arbeitsspeicher sind frei, die Erkennung braucht rund {BEDARF} GB. Sie startet nicht, um andere Dienste nicht zu verdrängen.")
         return cls(Gesichtserkennung(ordner, faeden) if gesichter else None, Bilderkennung(ordner, faeden) if bilder else None)
+
+
+def messe(ordner: str, faeden: int, melde=print) -> None:
+    """Rechnet jedes Modell mit einem erzeugten Bild durch und schätzt daraus die Dauer auf diesem Rechner."""
+    import resource
+    import sys
+    import time
+
+    merkmale = np._core._multiarray_umath.__cpu_features__
+    melde("Prozessor mit AVX2: " + ("ja" if merkmale.get("AVX2") or merkmale.get("X86_V3") else "nein"))
+    bild = Image.fromarray(np.random.default_rng(1).integers(0, 255, (12, 16, 3), np.uint8)).resize((1600, 1200), Image.Resampling.BICUBIC)
+    m = Modelle.lade(ordner, faeden)
+    zeiten = []
+    for name, f in (("Gesichter suchen, je Foto", lambda: m.gesicht.punkte(bild)), ("Gesicht vergleichen, je Gesicht", lambda: m.gesicht.vektor(bild.resize((112, 112)))),
+                    ("Bild erkennen, je Foto", lambda: m.bild.erkenne(bild))):
+        t = time.monotonic()
+        f()
+        f()
+        zeiten.append((time.monotonic() - t) / 2)
+        melde(f"{name}: {zeiten[-1]:.2f} s")
+    melde(f"1000 Fotos mit je zwei Gesichtern: rund {(zeiten[0] + 2 * zeiten[1] + zeiten[2]) / 3.6:.1f} Stunden Rechenzeit, dazu das Lesen der Dateien")
+    melde(f"Arbeitsspeicher: {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e9 if sys.platform == 'darwin' else 1e6):.2f} GB")

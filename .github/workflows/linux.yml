@@ -45,5 +45,6 @@ jobs:
         run: |
           D=~/.local/share/photosift/programm
           export PYTHONPATH="$(echo $D/photosift-*):$(echo $D/cp313-*)"
-          python linux/werkzeug/probe.py
-          qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" linux/werkzeug/probe.py --ohne-avx
+          python -m photosift modelle messen
+          qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" -m photosift modelle messen | tee ohne-avx.txt
+          grep -q "AVX2: nein" ohne-avx.txt
