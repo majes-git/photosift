@@ -1,0 +1,49 @@
+name: Linux
+on:
+  push:
+    paths: ["linux/**", ".github/workflows/linux.yml"]
+  pull_request:
+    paths: ["linux/**", ".github/workflows/linux.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}"}
+      - run: pip install -q "./linux[test]"
+      - run: cd linux && python -m pytest -q
+      - name: photosift.pyz ohne installierte Pakete
+        run: |
+          pip uninstall -qy photosift numpy pillow onnxruntime flask waitress bootstrap-flask
+          cd "$RUNNER_TEMP" && mkdir -p nas incoming rohdaten
+          P="$GITHUB_WORKSPACE/linux/photosift.pyz"
+          "$P" --help > /dev/null
+          "$P" einrichten --datenbank "$PWD/db" --ziel "$PWD/nas" --incoming "$PWD/incoming" --rohdaten "$PWD/rohdaten" --neu
+          echo notiz > incoming/notiz.txt && sleep 11
+          "$P" einsortieren --ohne-einlesen
+          test -f rohdaten/sonstiges/notiz.txt
+          "$P" web --port 8420 & sleep 6
+          curl -sf http://127.0.0.1:8420/einlesen | grep -q Incoming
+  ohne-avx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/cache@v4
+        with: {path: ~/.local/share/photosift/modelle, key: "modelle-${{ hashFiles('linux/photosift/modelle.json') }}"}
+      - run: sudo apt-get update -qq && sudo apt-get install -qqy qemu-user
+      - run: linux/photosift.pyz modelle laden
+      - name: Alle Modelle, normal und auf einem nachgebildeten Prozessor ohne AVX
+        run: |
+          D=~/.local/share/photosift/programm
+          export PYTHONPATH="$(echo $D/photosift-*):$(echo $D/cp313-*)"
+          python linux/werkzeug/probe.py
+          qemu-x86_64 -cpu Nehalem "$(python -c 'import sys; print(sys.executable)')" linux/werkzeug/probe.py --ohne-avx

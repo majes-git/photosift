@@ -159,7 +159,7 @@ class Bilderkennung:
         self.netz = _sitzung(os.path.join(ordner, "vision_model_quantized.onnx"), faeden)
         with resources.files("photosift").joinpath("themen.npz").open("rb") as f:
             d = np.load(f)
-            self.themen, self.vektoren, self.mitte, self.breite = d["namen"], d["vektoren"], d["mitte"], d["breite"]
+            self.themen, self.vektoren = d["namen"], d["vektoren"].astype(np.float32)
 
     def abdruck(self, bild: Image.Image) -> np.ndarray:
         f = 224 / min(bild.size)
@@ -174,15 +174,17 @@ class Bilderkennung:
         v = self.abdruck(bild)
         return v.tobytes(), self.schlagworte(v)
 
-    def schlagworte(self, v: np.ndarray, grenze=3.0, hoechstens=8) -> list[tuple[str, float]]:
-        # Jedes Thema wird an seinem eigenen üblichen Wert gemessen, sonst gewinnen immer dieselben.
-        z = (self.vektoren @ v - self.mitte) / self.breite
+    def schlagworte(self, v: np.ndarray, grenze=0.05, hoechstens=8) -> list[tuple[str, float]]:
+        """Themen mit ihrem Anteil im Vergleich aller Themen, wie CLIP trainiert wurde. Mehrere Wörter für dasselbe zählen einmal."""
+        z = 100 * (self.vektoren @ v)
+        z = np.exp(z - z.max())
+        z /= z.sum()
         r: dict[str, float] = {}
-        for i in z.argsort()[::-1][:hoechstens * 2]:
-            if z[i] < grenze:
+        for i in z.argsort()[::-1]:
+            if z[i] < grenze or len(r) == hoechstens:
                 break
-            r.setdefault(str(self.themen[i]), float(min(z[i] / 6, 1)))
-        return list(r.items())[:hoechstens]
+            r[str(self.themen[i])] = r.get(str(self.themen[i]), 0) + float(z[i])
+        return list(r.items())
 
 
 @dataclass
