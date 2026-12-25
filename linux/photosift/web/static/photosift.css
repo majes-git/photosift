@@ -71,3 +71,5 @@ main{flex:1;min-height:0;display:flex}
 @media(max-width:720px){.leiste{gap:.4rem;padding:0 .5rem}.marke{font-size:0;gap:0}.leiste nav{flex:1;justify-content:space-around}.leiste nav a{padding:0 .5rem;flex-direction:column;gap:0;justify-content:center;font-size:.72rem}.leiste nav b{display:none}.lauf{display:none}main.sichten{flex-direction:column}.bloecke{width:auto;display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--linie)}.bloecke button{width:auto;flex:none;white-space:nowrap}.knoepfe{margin:0}.knoepfe .btn{padding:.3rem .6rem;font-size:.85rem}.zahlen{grid-template-columns:1fr 1fr;gap:1rem}.abschnitt{flex-wrap:wrap;gap:.6rem}.abschnitt>div{flex-basis:100%}.regler{width:120px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .zeile button{font-size:1rem;line-height:1}
+.lupe::before{content:"";display:block;width:1rem;height:1rem;background:currentColor;mask:url(lupe.svg) center/contain no-repeat;-webkit-mask:url(lupe.svg) center/contain no-repeat}
+[data-bs-theme=dark] .btn-outline-secondary{--bs-btn-color:#c3cdd0;--bs-btn-border-color:#5b676a;--bs-btn-disabled-color:#7f8b8f}

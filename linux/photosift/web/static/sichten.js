@@ -51,7 +51,7 @@
     kacheln.set(f.id, bild);
     return el("div", {class: "kachel"}, bild, el("div", {class: "zeile"},
       el("div", {}, el("span", {title: f.name}, f.name), el("span", {class: "matt"}, `${f.breite} × ${f.hoehe}, ${groesse(f.groesse)}`), empfohlen ? el("span", {class: "stern"}, "★ Schärfstes Bild") : null),
-      el("button", {type: "button", title: "Vergrößern", "aria-label": `${f.name} vergrößern`, onclick: () => gross(f)}, "⤢"),
+      el("button", {type: "button", title: "Vergrößern", "aria-label": `${f.name} vergrößern`, class: "lupe", onclick: () => gross(f)}),
       el("button", {type: "button", title: "Ignorieren: nicht mehr zum Sichten zeigen", "aria-label": `${f.name} ignorieren`, onclick: versuche(async () => { await api("status", {ignoriert: [f.id]}); await lade(); })}, "✕")));
   }
   const gross = f => Gross.zeige(alle, alle.indexOf(f), umschalten);
