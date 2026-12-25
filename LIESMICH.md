@@ -32,11 +32,14 @@ export PATH=~/photosift/bin:$PATH
 photosift einrichten --datenbank /mnt/daten/Photosift-Datenbank --ziel /mnt/daten/Fotos --passwort
 photosift modelle laden          # Erkennungsmodelle, einmalig rund 430 MB von Hugging Face
 photosift datentraeger           # zeigt, welche bekannten Datenträger hier gefunden werden
+photosift einrichten --incoming /mnt/hdd/Incoming --rohdaten /mnt/hdd/Rohdaten
+photosift einsortieren           # Incoming nach Rohdaten/JJJJ-MM, Duplikate entfernen, einlesen
 photosift scan /mnt/ssd          # neue Fotos einlesen, samt Gesichtserkennung
 photosift gesichter              # fehlende Gesichter nachholen
 photosift web --host 0.0.0.0     # Weboberfläche auf Port 8420
 ```
 
+- `einsortieren` ist die einzige Aufgabe, die Originale löscht, und nur in Incoming: erst wenn die Datei in Rohdaten gelesen wurde und dieselbe Prüfsumme hat. Der Monat kommt aus der EXIF-Aufnahmezeit, Fotos ohne sie landen in `Rohdaten/ohne-datum`. Gleiche Namen bekommen eine Nummer, andere Dateitypen als JPEG bleiben liegen.
 - Bindet Linux ein Laufwerk unter anderem Namen ein als der Mac, ordnet `photosift datentraeger <Name> <Ordner>` es zu.
 - Aufgaben lassen sich mit Strg-C, in der Weboberfläche oder in der Mac-App anhalten und machen beim nächsten Start weiter.
 - Ohne Passwort ist die Weboberfläche nur auf dem eigenen Rechner erreichbar. Sie überträgt unverschlüsselt und gehört deshalb nur ins Heimnetz.
@@ -45,7 +48,7 @@ photosift web --host 0.0.0.0     # Weboberfläche auf Port 8420
 
 ## Grundsätze
 
-- Quelldateien werden nur gelesen. Schlagworte stehen nur in der Datenbank, damit die Prüfsummen der Fotos gleich bleiben.
+- Quelldateien werden nur gelesen, außer beim Einsortieren von Incoming. Schlagworte stehen nur in der Datenbank, damit die Prüfsummen der Fotos gleich bleiben.
 - Ein Foto gilt erst als übernommen, wenn die Kopie im Ziel zurückgelesen wurde und ihre Prüfsumme stimmt. Vorhandene Dateien werden nie ersetzt.
 - Die Bilderkennung läuft auf dem eigenen Rechner. Nur „Ortsnamen ermitteln“ sendet auf etwa einen Kilometer gerundete Koordinaten an Apple.
 

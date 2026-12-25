@@ -17,7 +17,7 @@ from flask_bootstrap import Bootstrap5
 from PIL import Image
 from werkzeug.security import check_password_hash
 
-from .. import ablage, auftrag, bild, gruppierung, modelle, personen, zeit
+from .. import ablage, auftrag, bild, einsortieren, gruppierung, modelle, personen, zeit
 from ..archiv import STATUS, Archiv
 from ..datenbank import Datenbank, DatenbankFehler
 from ..konfig import Konfig
@@ -163,11 +163,12 @@ def erstelle(k: Konfig, starte_befehl=None, offen=False) -> Flask:
     @app.get("/api/einlesen")
     def einlesen_info():
         return jsonify(ziel=k.ziel, ziel_da=bool(k.ziel) and os.path.isdir(k.ziel), ohne_gesichter=len(archiv.ohne_gesichter()),
+                       incoming=k.incoming, rohdaten=k.rohdaten, sortierbar=all(p and os.path.isdir(p) for p in (k.incoming, k.rohdaten)),
                        ohne_abdruck=len(archiv.ohne_merkmal2()), modelle_fehlen=modelle.fehlende(k.modelle),
                        datentraeger=[{"name": d["name"], "n": d["n"], "wurzel": d["wurzel"]} for d in archiv.datentraeger()])
 
     def erlaubte() -> list[str]:
-        w = [k.ziel, *k.quellen, *k.datentraeger.values()]
+        w = [k.ziel, k.incoming, k.rohdaten, *k.quellen, *k.datentraeger.values()]
         return sorted({os.path.realpath(x) for x in w if x and os.path.isdir(x)})
 
     def erlaubt(p: str) -> str:
@@ -192,13 +193,16 @@ def erstelle(k: Konfig, starte_befehl=None, offen=False) -> Flask:
     def aufgabe():
         d = request.json
         art = d.get("art")
-        if art in ("bestand", "ordner", "gesichter", "merkmale") and any(a["laeuft"] and a["rechner"] == os.uname().nodename for a in auftrag.liste(archiv.db)):
+        if art in ("bestand", "ordner", "einsortieren", "gesichter", "merkmale") and any(a["laeuft"] and a["rechner"] == os.uname().nodename for a in auftrag.liste(archiv.db)):
             return jsonify(fehler="Auf diesem Rechner läuft schon eine Aufgabe"), 409
         if art == "bestand":
             ablage.pruefe_ziel(k.ziel)
             befehl("scan", "--bestand")
         elif art == "ordner":
             befehl("scan", "--", erlaubt(str(d.get("pfad") or "")))
+        elif art == "einsortieren":
+            einsortieren.pruefe_ordner(k.incoming, k.rohdaten, k.ziel)
+            befehl("einsortieren", *(["--ohne-einlesen"] if modelle.fehlende(k.modelle) else []))
         elif art in ("gesichter", "merkmale"):
             befehl(art)
         elif art == "anhalten":

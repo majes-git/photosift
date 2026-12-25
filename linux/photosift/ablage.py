@@ -31,16 +31,16 @@ def einsetzen(muster: str, ereignis: str, t: float) -> str:
     return bereinigt(muster.replace("{Ereignis}", ereignis))  # Das Ereignis zuletzt, damit Klammern im Namen bleiben.
 
 
-def pruefe_ziel(ziel: str) -> None:
+def pruefe_ziel(ziel: str, was: str = "Der Zielspeicher") -> None:
     """Ohne eingebundenes Netzlaufwerk bliebe nur ein leerer Ordner, und Fotos landeten unbemerkt auf der Systemplatte."""
     if not ziel:
         raise UebernahmeFehler("Es ist noch kein Zielspeicher eingestellt")
     if not os.path.isdir(ziel):
-        raise UebernahmeFehler(f"Der Zielspeicher ist nicht verbunden: {ziel}")
+        raise UebernahmeFehler(f"{was} ist nicht verbunden: {ziel}")
     if not os.access(ziel, os.W_OK):
-        raise UebernahmeFehler(f"Der Zielspeicher ist nicht beschreibbar: {ziel}")
+        raise UebernahmeFehler(f"{was} ist nicht beschreibbar: {ziel}")
     if not any(os.scandir(ziel)) and os.stat(ziel).st_dev == os.stat("/").st_dev and os.path.realpath(ziel).startswith(("/mnt/", "/media/", "/run/media/")):
-        raise UebernahmeFehler(f"Der Zielspeicher ist nicht verbunden: {ziel}")
+        raise UebernahmeFehler(f"{was} ist nicht verbunden: {ziel}")
 
 
 def ereignisse(ziel: str, jahr: str) -> list[str]:

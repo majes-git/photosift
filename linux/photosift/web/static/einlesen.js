@@ -8,6 +8,9 @@
   async function ladeInfo() {
     info = await api("einlesen");
     $("ziel").textContent = !info.ziel ? "Noch kein Ziel eingestellt. Auf dem Rechner: photosift einrichten --ziel /pfad/zum/ziel" : info.ziel + (info.ziel_da ? ". Einmal erfassen, damit Fotos bekannt sind, die dort schon liegen." : " ist gerade nicht verbunden.");
+    $("incoming").textContent = !info.incoming || !info.rohdaten ? "Noch nicht eingestellt. Auf dem Rechner: photosift einrichten --incoming /pfad/Incoming --rohdaten /pfad/Rohdaten"
+      : !info.sortierbar ? "Incoming oder Rohdaten ist gerade nicht verbunden."
+      : `Verschiebt Fotos aus ${info.incoming} nach ${info.rohdaten}/JJJJ-MM und liest sie ein. Dateien, die dort schon identisch liegen, werden in Incoming gelöscht.`;
     $("bestand").disabled = !info.ziel_da;
     $("gesichter").textContent = info.ohne_gesichter ? `${zahl(info.ohne_gesichter)} Fotos warten auf die Gesichtserkennung. Die Datenträger mit den Originalen müssen erreichbar sein.` : "Alle Gesichter sind berechnet.";
     $("abdruck").textContent = info.ohne_abdruck ? `${zahl(info.ohne_abdruck)} Fotos hat bisher nur der Mac ausgewertet. Ergänze sie, damit ähnliche Bilder hier genau gruppiert werden. Die Vorschaubilder genügen dafür.` : "Alle Fotos sind ausgewertet.";
@@ -17,7 +20,7 @@
   }
   let laeuft = false;
   const sperre = () => {
-    document.querySelectorAll("[data-art]").forEach(b => b.disabled = laeuft || info?.modelle_fehlen.length > 0 || (b.dataset.art === "bestand" && !info?.ziel_da)
+    document.querySelectorAll("[data-art]").forEach(b => b.disabled = laeuft || (b.dataset.art === "einsortieren" ? !info?.sortierbar : info?.modelle_fehlen.length > 0) || (b.dataset.art === "bestand" && !info?.ziel_da)
       || (b.dataset.art === "gesichter" && !info?.ohne_gesichter) || (b.dataset.art === "merkmale" && !info?.ohne_abdruck));
     $("waehlen").disabled = laeuft || info?.modelle_fehlen.length > 0;
   };

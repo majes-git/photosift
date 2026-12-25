@@ -12,6 +12,8 @@ class Konfig:
     pfad: str = STANDARDPFAD
     datenbank: str = ""
     ziel: str = ""
+    incoming: str = ""  # unsortierte Dateien, werden nach rohdaten verschoben
+    rohdaten: str = ""
     jahresordner: str = "{JJJJ}"
     ereignisordner: str = "{JJJJ}-{MM}-{TT} {Ereignis}"
     schwelle: float = 0.5
@@ -37,7 +39,7 @@ class Konfig:
             for n in (x.name for x in fields(cls)):
                 if n in d and n != "pfad":
                     setattr(k, n, d[n])
-        for n in ("datenbank", "ziel", "modelle"):
+        for n in ("datenbank", "ziel", "incoming", "rohdaten", "modelle"):
             if w := os.environ.get("PHOTOSIFT_" + n.upper()):
                 setattr(k, n, w)
         return k

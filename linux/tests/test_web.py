@@ -64,3 +64,16 @@ def test_fremde_seiten_und_passwort(web):
     assert web.get("/api/stand").status_code == 401 and web.get("/sichten").location == "/anmelden"
     assert web.post("/anmelden", data={"passwort": "falsch"}).status_code == 200 and web.get("/api/stand").status_code == 401
     assert web.post("/anmelden", data={"passwort": "geheim"}).status_code == 302 and web.get("/api/stand").status_code == 200
+
+
+def test_einsortieren(web, tmp_path):
+    assert web.post("/api/aufgabe", json={"art": "einsortieren"}).status_code == 503
+    for n in ("Incoming", "Rohdaten"):
+        (tmp_path / "ssd" / n).mkdir()
+    web.k.incoming, web.k.rohdaten = str(tmp_path / "ssd/Incoming"), str(tmp_path / "ssd/Rohdaten")
+    web.k.sichere()
+    (tmp_path / "ssd/Incoming/x.jpg").write_bytes(foto(77))
+    assert web.get("/api/einlesen").json["sortierbar"]
+    assert web.post("/api/aufgabe", json={"art": "einsortieren"}).status_code == 200
+    assert (tmp_path / "ssd/Rohdaten/2024-07/x.jpg").exists()
+    assert "1 einsortiert" in web.get("/api/stand").json["auftraege"][0]["zustand"]

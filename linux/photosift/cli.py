@@ -53,7 +53,7 @@ def _schluss(a) -> int:
 
 
 def einrichten(k, a):
-    for n in ("datenbank", "ziel", "modelle"):
+    for n in ("datenbank", "ziel", "incoming", "rohdaten", "modelle"):
         if w := getattr(a, n):
             setattr(k, n, os.path.abspath(os.path.expanduser(w)))
     if k.datenbank:
@@ -80,6 +80,21 @@ def scan(k, a):
     archiv = oeffne(k)
     archiv.db.sichere()
     return _schluss(einlesen.scan(archiv, _modelle(k, gesichter=not a.ohne_gesichter), ordner, k.ziel, k.faeden, _anzeige("Einlesen")))
+
+
+def einsortieren(k, a):
+    from . import einlesen
+    from . import einsortieren as e
+
+    archiv = oeffne(k)
+    e.pruefe_ordner(k.incoming, k.rohdaten, k.ziel)
+    archiv.db.sichere()
+    r = e.einsortieren(archiv, k.incoming, k.rohdaten, k.ziel, _anzeige("Einsortieren"))
+    code = _schluss(r)
+    print(r.ergebnis)
+    if a.ohne_einlesen or r.stopp.is_set():
+        return code
+    return _schluss(einlesen.scan(archiv, _modelle(k), k.rohdaten, k.ziel, k.faeden, _anzeige("Einlesen"))) or code
 
 
 def gesichter(k, a):
@@ -176,6 +191,8 @@ def main(argv=None) -> int:
     x = neu("einrichten", einrichten, "Datenbank, Ziel und Passwort festlegen")
     x.add_argument("--datenbank", help="Ordner mit Fotoverwaltung.sqlite")
     x.add_argument("--ziel", help="Zielspeicher, z. B. der eingebundene Ordner Fotos auf dem NAS")
+    x.add_argument("--incoming", help="Ordner für unsortierte Dateien, wird beim Einsortieren geleert")
+    x.add_argument("--rohdaten", help="Sammelordner, in dem Monatsordner JJJJ-MM entstehen")
     x.add_argument("--modelle", help="Ordner für die Erkennungsmodelle")
     x.add_argument("--passwort", action="store_true", help="Passwort der Weboberfläche setzen")
     x.add_argument("--neu", action="store_true", help="leere Datenbank anlegen")
@@ -189,6 +206,8 @@ def main(argv=None) -> int:
     x.add_argument("ordner", nargs="?")
     x.add_argument("--bestand", action="store_true", help="den Zielspeicher erfassen")
     x.add_argument("--ohne-gesichter", action="store_true", help="Gesichter später mit `photosift gesichter` nachholen")
+    x = neu("einsortieren", einsortieren, "Incoming nach Rohdaten/JJJJ-MM verschieben, Duplikate entfernen und Neues einlesen")
+    x.add_argument("--ohne-einlesen", action="store_true", help="nur verschieben, nicht erkennen")
     neu("gesichter", gesichter, "fehlende Gesichter berechnen")
     neu("merkmale", merkmale, "Bildabdrücke für Fotos ergänzen, die der Mac erfasst hat")
     neu("status", status, "Bestand und laufende Aufgaben zeigen")
