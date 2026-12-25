@@ -128,3 +128,20 @@ private let schritt = ProcessInfo.processInfo.environment["PHOTOSIFT_SCHRITT"]
     #expect(bits.max()! <= 3)
     #expect(try a.ohneAbdruck().isEmpty)
 }
+
+@Test(.enabled(if: gemeinsam != nil && schritt == "einsortieren")) func gemeinsamEinsortieren() throws {
+    let o = URL(fileURLWithPath: gemeinsam!)
+    let db = ProcessInfo.processInfo.environment["PHOTOSIFT_DB"].map { URL(fileURLWithPath: $0) } ?? o.appendingPathComponent("db")
+    var s = Einsortierer(try Archiv(ordner: db))
+    s.ruhezeit = 0
+    // Beide Programme warten auf dasselbe Startzeichen.
+    if ProcessInfo.processInfo.environment["PHOTOSIFT_START"] != nil {
+        FileManager.default.createFile(atPath: o.appendingPathComponent("bereit-swift").path, contents: nil)
+        while !FileManager.default.fileExists(atPath: o.appendingPathComponent("los").path) { usleep(500) }
+    }
+    do {
+        let e = try s.einsortieren(incoming: o.appendingPathComponent("Incoming"), rohdaten: o.appendingPathComponent("Rohdaten"))
+        print("SWIFT \(e.zusammenfassung) | Fehler \(e.fehler.count)")
+        for f in e.fehler { print("   ", f) }
+    } catch { print("SWIFT abgelehnt: \(error.localizedDescription)") }
+}

@@ -47,7 +47,10 @@ def pruefe_ordner(incoming: str, rohdaten: str, ziel: str) -> None:
 def monatsordner(pfad: str) -> str:
     """Nach der Aufnahmezeit in den EXIF-Daten. Das Dateidatum ist nach dem Kopieren oft falsch und zählt deshalb nicht."""
     with open(pfad, "rb") as f:
-        b = bild.oeffne(f.read())
+        daten = f.read()
+    if not bild.vollstaendig(daten):
+        raise bild.UnlesbaresBild()
+    b = bild.oeffne(daten)
     t = bild.metadaten(b).aufgenommen
     bild.verkleinert(b, 64)  # scheitert an abgebrochenen Dateien, die dann in Incoming bleiben
     return OHNE_DATUM if t is None or t > zeit.wanduhr(time.time()) + 86400 else f"{zeit.datum(t):%Y-%m}"
@@ -133,11 +136,11 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
         neue, andere, frisch = [], 0, 0
         for w, ordner, namen in os.walk(incoming, onerror=lambda e: a.fehler.append(f"{e.filename}: {e.strerror}")):
             ordner[:] = [o for o in ordner if betreten(o, namen)]
-            andere += sum(not n.startswith(".") and (not n.lower().endswith(ENDUNGEN) or os.path.islink(os.path.join(w, n))) for n in namen)
+            andere += sum(not n.startswith(".") and not n.lower().endswith(ENDUNGEN) and not os.path.islink(os.path.join(w, n)) for n in namen)
         for p, g, _ in dateien(incoming, a.fehler):
             if not os.path.islink(p):
                 try:
-                    jung = time.time() - os.stat(p).st_ctime < RUHE
+                    jung = abs(time.time() - os.stat(p).st_ctime) < RUHE  # abs, falls die Uhr des NAS vorgeht
                 except OSError:
                     jung = True
                 if jung:
@@ -193,6 +196,7 @@ def einsortieren(archiv: Archiv, incoming: str, rohdaten: str, ziel: str = "", m
                 return {"neu": verschoben}
             sammler.gib(vermerke)
         sammler.leere()
-        a.ergebnis = f"{a.neu} einsortiert, {duplikate} Duplikate entfernt" + (f", {andere} andere Dateien liegen noch in Incoming" if andere else "") + (
+        a.ergebnis = f"{a.neu} einsortiert" + (f", {duplikate} Duplikate entfernt" if duplikate else "") + (
+            f", {andere} andere Dateien liegen noch in Incoming" if andere else "") + (
             f", {frisch} gerade erst angekommene warten auf den nächsten Lauf" if frisch else "")
     return a

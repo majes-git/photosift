@@ -60,6 +60,31 @@ def oeffne(daten: bytes) -> Image.Image:
     return b
 
 
+def vollstaendig(d: bytes) -> bool:
+    """Folgt den Abschnitten eines JPEGs bis zur Endmarke. Dieselbe Prüfung steht in Bildanalyse.swift."""
+    if len(d) < 5 or d[:2] != b"\xff\xd8":
+        return False
+    i, im_bild = 2, False
+    while i + 1 < len(d):
+        if d[i] != 0xFF:
+            if not im_bild or (i := d.find(b"\xff", i)) < 0:
+                return False
+            continue
+        m = d[i + 1]
+        if m == 0xD9:
+            return True
+        if m == 0xFF:  # Füllbyte
+            i += 1
+        elif m in (0, 1) or 0xD0 <= m <= 0xD7:
+            i += 2
+        else:
+            if i + 3 >= len(d):
+                return False
+            i += 2 + (d[i + 2] << 8 | d[i + 3])
+            im_bild = m == 0xDA
+    return False
+
+
 def verkleinert(b: Image.Image, kante: int) -> Image.Image:
     """Gedreht nach EXIF, in sRGB und höchstens `kante` Pixel lang. Vergrößert nie."""
     try:

@@ -104,6 +104,8 @@ public enum Zeit {
     public static func ausExif(_ s: String) -> Date? {
         let z = s.split(whereSeparator: { !$0.isNumber }).prefix(6).compactMap { Int($0) }
         guard z.count == 6, (1...12).contains(z[1]), (1...31).contains(z[2]), z[0] >= 1900 else { return nil }
-        return kalender.date(from: DateComponents(year: z[0], month: z[1], day: z[2], hour: z[3], minute: z[4], second: z[5]))
+        let k = DateComponents(year: z[0], month: z[1], day: z[2], hour: z[3], minute: z[4], second: z[5])
+        // Der Kalender rechnet den 31. Februar sonst stillschweigend in den März um.
+        return kalender.date(from: k).flatMap { kalender.dateComponents([.year, .month, .day, .hour, .minute, .second], from: $0) == k ? $0 : nil }
     }
 }

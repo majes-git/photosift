@@ -216,6 +216,10 @@ final class Umgebung {
     #expect(try u.archiv.gesichtsgruppen().allSatisfy { !$0.gesichter.contains { $0.id == g[1].gesichter[0].id } })
 }
 
+@Test func unmoeglicheZeitenGeltenNicht() {
+    #expect(Zeit.ausExif("2024:02:31 10:00:00") == nil && Zeit.ausExif("2024:02:29 23:59:59") != nil && Zeit.ausExif("2024:07:01 25:00:00") == nil)
+}
+
 @Test func schemaIstAnpassbar() {
     let d = Zeit.ausExif("2024:03:09 00:00:00")!
     #expect(Ablageschema(jahresordner: "{JJJJ}", ereignisordner: "{MM}{TT}_{Ereignis}").pfad(ereignis: "Zoo {MM}?", datum: d) == "2024/0309_Zoo {MM}-")

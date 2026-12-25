@@ -66,6 +66,30 @@ public enum Bildanalyse {
         return CGImageDestinationFinalize(z) ? d as Data : nil
     }
 
+    /// Folgt den Abschnitten eines JPEGs bis zur Endmarke. ImageIO zeigt abgebrochene Dateien klaglos halb grau an.
+    /// Dieselbe Prüfung steht in linux/photosift/bild.py.
+    static func vollstaendig(_ d: Data) -> Bool {
+        d.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+            let n = p.count
+            guard n > 4, p[0] == 0xFF, p[1] == 0xD8 else { return false }
+            var i = 2, imBild = false
+            while i + 1 < n {
+                guard p[i] == 0xFF else {
+                    if imBild { i += 1; continue }
+                    return false
+                }
+                let m = p[i + 1]
+                if m == 0xD9 { return true }
+                if m == 0xFF { i += 1; continue } // Füllbyte
+                if m == 0 || (0xD0...0xD7).contains(m) || m == 1 { i += 2; continue }
+                guard i + 3 < n else { return false }
+                i += 2 + (Int(p[i + 2]) << 8 | Int(p[i + 3]))
+                imBild = m == 0xDA
+            }
+            return false
+        }
+    }
+
     // MARK: EXIF
 
     static func metadaten(_ quelle: CGImageSource, _ b: inout Bilddaten) {

@@ -208,7 +208,7 @@ public struct Einsortierer: Sendable {
         }
 
         guard let q = CGImageSourceCreateWithData(daten as CFData, nil), CGImageSourceGetType(q) as String? == UTType.jpeg.identifier,
-              Bildanalyse.verkleinert(q, 64) != nil else { throw UnlesbaresBild() }
+              Bildanalyse.verkleinert(q, 64) != nil, Bildanalyse.vollstaendig(daten) else { throw UnlesbaresBild() }
         var b = Bilddaten()
         Bildanalyse.metadaten(q, &b)
         // Eine Zeit in der Zukunft stammt von einer falsch gestellten Kamera.
