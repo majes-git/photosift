@@ -18,11 +18,15 @@ MEDIATHEKEN = (".photoslibrary", ".photolibrary", ".aplibrary", ".lrdata")
 VERWALTUNG = ("@eadir", "#recycle", "#snapshot", "$recycle.bin", "system volume information", "lost+found")
 
 
+def betreten(ordner: str, namen: list[str]) -> bool:
+    return not (ordner.startswith(".") or ordner.lower().endswith(MEDIATHEKEN) or ordner.lower() in VERWALTUNG
+                or ordner == "Vorschauen" and DATEI in namen)  # Vorschaubilder einer Datenbank in diesem Ordner
+
+
 def dateien(ordner: str, fehler: list[str]):
     """(Pfad, Größe, Änderungszeit) aller JPEGs, ohne versteckte Dateien, Mediatheken und Verwaltungsordner von NAS-Geräten."""
     for w, ordnerliste, namen in os.walk(ordner, onerror=lambda e: fehler.append(f"{e.filename}: {e.strerror}")):
-        ordnerliste[:] = sorted(o for o in ordnerliste if not o.startswith(".") and not o.lower().endswith(MEDIATHEKEN) and o.lower() not in VERWALTUNG
-                                and not (o == "Vorschauen" and DATEI in namen))  # Vorschaubilder einer Datenbank im Zielordner
+        ordnerliste[:] = sorted(o for o in ordnerliste if betreten(o, namen))
         for n in sorted(namen):
             if n.lower().endswith(ENDUNGEN) and not n.startswith("."):
                 p = os.path.join(w, n)

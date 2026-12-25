@@ -49,7 +49,7 @@ photosift gesichter              # fehlende Gesichter nachholen
 photosift web --host 0.0.0.0     # Weboberfläche auf Port 8420
 ```
 
-- `einsortieren` ist die einzige Aufgabe, die Originale löscht, und nur in Incoming: erst wenn die Datei in Rohdaten gelesen wurde und dieselbe Prüfsumme hat. Der Monat kommt aus der EXIF-Aufnahmezeit, Fotos ohne sie landen in `Rohdaten/ohne-datum`. Gleiche Namen bekommen eine Nummer, andere Dateitypen als JPEG bleiben liegen.
+- `einsortieren` ist die einzige Aufgabe, die Originale löscht, und nur in Incoming: erst wenn die Datei in Rohdaten gelesen wurde und dieselbe Prüfsumme hat. Der Monat kommt aus der EXIF-Aufnahmezeit, Fotos ohne sie oder mit einer Zeit in der Zukunft landen in `Rohdaten/ohne-datum`. Gleiche Namen bekommen eine Nummer, andere Dateitypen als JPEG, beschädigte und gerade erst angekommene Dateien bleiben liegen.
 - Bindet Linux ein Laufwerk unter anderem Namen ein als der Mac, ordnet `photosift datentraeger <Name> <Ordner>` es zu.
 - Aufgaben lassen sich mit Strg-C, in der Weboberfläche oder in der Mac-App anhalten und machen beim nächsten Start weiter.
 - Ohne Passwort ist die Weboberfläche nur auf dem eigenen Rechner erreichbar. Sie überträgt unverschlüsselt und gehört deshalb nur ins Heimnetz.
