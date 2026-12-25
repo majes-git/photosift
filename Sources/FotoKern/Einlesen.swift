@@ -42,13 +42,14 @@ public struct Einleser: Sendable {
 
     /// Liest einen Ordner rekursiv ein. Quelldateien werden nur gelesen, nie verändert.
     /// - Parameter zielwurzel: gesetzt, wenn der Ordner der Zielspeicher ist; dann gelten alle Fotos darin als übernommen.
-    public func einlesen(_ ordner: URL, zielwurzel: URL? = nil, parallel: Int = 4,
+    /// - Parameter ohne: Namen von Ordnern direkt unter `ordner`, die übersprungen werden.
+    public func einlesen(_ ordner: URL, zielwurzel: URL? = nil, ohne: Set<String> = [], parallel: Int = 4,
                          fortschritt: @escaping @Sendable (Einleseergebnis) -> Void = { _ in }) async throws -> Einleseergebnis {
         // Vorab auflösen, damit der Pfad unter dem Wurzelpfad des Datenträgers liegt.
         let ordner = ordner.echt
         let traeger = try Datentraeger(fuer: ordner)
         var e = Einleseergebnis()
-        let dateien = try liste(ordner, traeger, &e)
+        let dateien = try liste(ordner, traeger, ohne, &e)
         e.gefunden = dateien.count
         fortschritt(e)
 
@@ -215,7 +216,7 @@ public struct Einleser: Sendable {
         var errorDescription: String? { "\(datei): \(grund.localizedDescription)" }
     }
 
-    private func liste(_ ordner: URL, _ traeger: Datentraeger, _ e: inout Einleseergebnis) throws -> [Datei] {
+    private func liste(_ ordner: URL, _ traeger: Datentraeger, _ ohne: Set<String>, _ e: inout Einleseergebnis) throws -> [Datei] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
         var zugriffsfehler: [String] = []
         guard FileManager.default.isReadableFile(atPath: ordner.path),
@@ -230,7 +231,7 @@ public struct Einleser: Sendable {
             if Self.mediatheken.contains(endung) {
                 e.uebersprungeneMediatheken.append(u.path); lauf.skipDescendants(); continue
             }
-            if Self.ueberspringt(u) { lauf.skipDescendants(); continue }
+            if Self.ueberspringt(u) || lauf.level == 1 && ohne.contains(u.lastPathComponent) { lauf.skipDescendants(); continue }
             guard Self.endungen.contains(endung), let v = try? u.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
             let p = u.path
             r.append(Datei(url: u, traeger: traeger, pfad: p.hasPrefix(wurzel) ? String(p.dropFirst(wurzel.count)) : p,

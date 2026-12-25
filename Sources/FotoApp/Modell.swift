@@ -206,7 +206,7 @@ final class Modell: ObservableObject {
         aufgabe = Task {
             do {
                 if wurzel != nil { try Uebernehmer.pruefeZiel(u) }
-                einlesestand = try await e.einlesen(u, zielwurzel: wurzel) { s in Task { @MainActor in if self.laeuft != nil { self.einlesestand = s } } }
+                einlesestand = try await e.einlesen(u, zielwurzel: wurzel, ohne: u == rohdaten ? [Einsortierer.sonstiges] : []) { s in Task { @MainActor in if self.laeuft != nil { self.einlesestand = s } } }
             } catch { fehler = error.localizedDescription }
             laeuft = nil
             neuLaden()

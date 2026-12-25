@@ -224,7 +224,7 @@ final class Umgebung {
     let d = Zeit.ausExif("2024:03:09 00:00:00")!
     #expect(Ablageschema(jahresordner: "{JJJJ}", ereignisordner: "{MM}{TT}_{Ereignis}").pfad(ereignis: "Zoo {MM}?", datum: d) == "2024/0309_Zoo {MM}-")
     #expect(Ablageschema.standard.ordnername(ereignis: "Zoo", datum: d) == "2024-03-09 Zoo")
-    #expect(Ablageschema.standard.pfad(eigenerOrdner: "Sommerurlaub 2020", datum: Zeit.ausExif("2020:07:14 09:00:00")!) == "2020/Sommerurlaub 2020")
+    #expect(Ablageschema.standard.pfad(eigenerOrdner: "Rundreise Nord", datum: Zeit.ausExif("2020:07:14 09:00:00")!) == "2020/Rundreise Nord")
     #expect(Ablageschema.standard.pfad(eigenerOrdner: "../a/b", datum: d) == "2024/-a-b")
     #expect(Ablageschema.bereinigt("..") == "Ohne Namen")
 }

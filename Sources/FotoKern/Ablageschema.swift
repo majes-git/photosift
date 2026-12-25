@@ -22,7 +22,7 @@ public struct Ablageschema: Equatable, Sendable {
         Self.bereinigt(Self.einsetzen(ereignisordner, ereignis: ereignis, datum: datum))
     }
 
-    /// Pfad mit selbst gewähltem Ordnernamen, etwa „Sommerurlaub 2020“ für mehrere Tage. Der Jahresordner bleibt.
+    /// Pfad mit selbst gewähltem Ordnernamen, etwa „Rundreise Nord“ für mehrere Tage. Der Jahresordner bleibt.
     public func pfad(eigenerOrdner: String, datum: Date) -> String {
         jahrespfad(datum: datum) + "/" + Self.bereinigt(eigenerOrdner)
     }

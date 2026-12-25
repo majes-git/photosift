@@ -222,22 +222,21 @@ struct Einleseansicht: View {
         Form {
             Section("Zentraler Speicher") {
                 Ordnerzeile(name: "Incoming", ordner: m.incoming, hinweis: "Hier kommen unsortierte Dateien von Speicherkarten, USB-Sticks und Festplatten an.") { m.incomingWaehlen() }
-                Ordnerzeile(name: "Rohdaten", ordner: m.rohdaten, hinweis: "Hier liegt jedes Foto einmal, in Ordnern nach Aufnahmemonat wie 2024-07.") { m.rohdatenWaehlen() }
+                Ordnerzeile(name: "Rohdaten", ordner: m.rohdaten, hinweis: "Hier liegt jedes Foto und Video einmal, in Ordnern nach Aufnahmemonat wie 2024-07.") { m.rohdatenWaehlen() }
                 LabeledContent {
                     Button("Einsortieren") { m.einsortieren() }.buttonStyle(.borderedProminent).disabled(m.incoming == nil || m.rohdaten == nil || m.laeuft != nil)
                 } label: {
                     Text("Incoming einsortieren")
-                    Text("Verschiebt JPEG-Dateien nach Rohdaten und liest neue Fotos ein. Was dort schon mit gleicher Prüfsumme liegt, wird in Incoming gelöscht. Andere Dateitypen bleiben liegen.")
+                    Text("Leert Incoming: Alles wandert nach Rohdaten, Duplikate mit gleicher Prüfsumme werden in Incoming gelöscht. Danach werden neue JPEG-Fotos eingelesen.")
                 }
                 if let e = m.einsortierstand, m.laeuft != "Incoming wird einsortiert" {
                     LabeledContent(e.abgebrochen ? "Einsortiert (angehalten)" : "Einsortiert", value: "\(e.einsortiert)")
                     if e.ohneDatum > 0 { LabeledContent("Davon ohne Aufnahmedatum, in „ohne-datum“", value: "\(e.ohneDatum)") }
                     LabeledContent("Duplikate gelöscht", value: "\(e.duplikate)")
                     if e.zuFrisch > 0 { LabeledContent("Gerade erst angekommen, beim nächsten Mal", value: "\(e.zuFrisch)") }
-                    if !e.andere.isEmpty {
-                        LabeledContent("Andere Dateien in Incoming", value: e.andere.sorted { $0.value > $1.value }.prefix(6).map { "\($0.value) \($0.key.isEmpty ? "ohne Endung" : $0.key.uppercased())" }.joined(separator: ", "))
-                    }
-                    if !e.fehler.isEmpty { DisclosureGroup("\(e.fehler.count) Dateien nicht einsortiert") { liste(e.fehler) } }
+                    if e.sonstiges > 0 { LabeledContent("Davon kein Foto oder Video oder beschädigt, in „sonstiges“", value: "\(e.sonstiges)") }
+                    if !e.unberuehrt.isEmpty { DisclosureGroup("\(e.unberuehrt.count) Mediatheken, Verweise und versteckte Dateien bleiben in Incoming") { liste(e.unberuehrt) } }
+                    if !e.fehler.isEmpty { DisclosureGroup("\(e.fehler.count) Hinweise und Fehler") { liste(e.fehler) } }
                 }
             }
             Section("Fotos direkt einlesen") {
