@@ -489,6 +489,13 @@ public struct Einsortierer: Sendable {
                                         nach: Datei(url: ort, traeger: nach, pfad: relativ(ort, zu: nach.wurzel), groesse: k.groesse, geaendert: k.geaendert))
         }
 
+        /// FileManager zerlegt Umlaute in neuen Ordnernamen, Linux sähe dann einen anderen Namen als seinen eigenen.
+        private func lege(_ ordner: URL) throws {
+            if access(ordner.path, F_OK) == 0 { return }
+            try lege(ordner.deletingLastPathComponent())
+            if mkdir(ordner.path.precomposedStringWithCanonicalMapping, 0o777) != 0, errno != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+
         /// Legt Dateien einer Gruppe in einem Ordner ab. Ist ein Name vergeben, bekommen alle dieselbe Nummer.
         private func lege(_ alle: [Eintrag], _ ordner: URL, zuerst: Int? = nil, ohneDatum: Bool = false, sonstiges: Bool = false) throws {
             guard !alle.isEmpty else { return }
@@ -503,7 +510,7 @@ public struct Einsortierer: Sendable {
             }
             guard !offen.isEmpty else { return }
             do {
-                try FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
+                try lege(ordner)
                 if namen[ordner.path] == nil { namen[ordner.path] = Set(try FileManager.default.contentsOfDirectory(atPath: ordner.path).map(schluessel)) }
             } catch { offen.forEach { merke($0, error) }; return }
             func frei(_ n: Int) -> Bool { offen.allSatisfy { !namen[ordner.path]!.contains(schluessel(ort($0, n).lastPathComponent)) } }

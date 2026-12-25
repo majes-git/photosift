@@ -13,11 +13,13 @@ Einlesen, Sichten und Ablegen von JPEG-Fotos: als native macOS-App (Apple Silico
 ## Ablage in drei Ordnern
 
 1. **Incoming**: Hier kommen unsortierte Dateien von Speicherkarten, Sticks und Festplatten an.
-2. **Rohdaten/JJJJ-MM**: „Einsortieren“ verschiebt JPEG-Dateien nach Aufnahmemonat hierher, jede nur einmal. Ohne Aufnahmedatum in den EXIF-Daten landen sie in `Rohdaten/ohne-datum`.
+2. **Rohdaten/JJJJ-MM**: „Einsortieren“ verschiebt Fotos (auch RAW und HEIC) und Videos nach Aufnahmemonat hierher, jede Datei nur einmal. Ohne Aufnahmezeit landen sie in `Rohdaten/ohne-datum`. Begleitdateien wie XMP folgen ihrem Foto. Unbekannte Dateitypen und beschädigte Bilder kommen nach `Rohdaten/sonstiges/<bisheriger Unterordner>`.
 3. **Ziel** (etwa Fotos-NAS): Hierher kopiert „Übernehmen“ nur die ausgewählten Fotos, als `JJJJ/JJJJ-MM-TT Ereignis`.
 
-- Gelöscht wird nur in Incoming, und erst dann, wenn die Datei in Rohdaten gerade gelesen wurde und dieselbe Prüfsumme hat.
-- Gleicher Name mit anderem Inhalt bekommt `-2`, nichts wird überschrieben. Andere Dateitypen, unlesbare und gerade erst angekommene Dateien bleiben in Incoming.
+- Gelöscht wird nur in Incoming, und erst dann, wenn eine Kopie in Rohdaten gerade gelesen wurde und dieselbe Prüfsumme hat.
+- Gleicher Name mit anderem Inhalt bekommt `-2`, nichts wird überschrieben. RAW, JPEG und XMP mit gleichem Namen bekommen dieselbe Nummer.
+- Danach ist Incoming leer. Liegen bleiben nur Dateien, die jünger als zehn Sekunden sind, Fotomediatheken, Verweise und versteckte Dateien. Leere Unterordner und Systemdateien wie `.DS_Store` werden entfernt.
+- Eingelesen werden weiterhin nur JPEGs. RAW, HEIC und Videos liegen sortiert in Rohdaten, erscheinen aber nicht beim Sichten.
 - Keiner der drei Ordner darf in einem anderen liegen. Es sortiert immer nur ein Programm zur selben Zeit ein.
 
 ## Gemeinsame Datenbank
